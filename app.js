@@ -10,6 +10,7 @@ import {
   noteTitle,
   preview,
   renderMarkdown,
+  skippedTags,
   splitFrontmatter,
   touchUpdated,
 } from "./lib.js";
@@ -356,7 +357,7 @@ function viewNew() {
   app.innerHTML = `<form class="editor" id="form">
       <input id="title" placeholder="Title (optional)" autocapitalize="sentences" enterkeyhint="next">
       <textarea id="body" placeholder="What's on your mind?" spellcheck="true" autocapitalize="sentences"></textarea>
-      <input id="tags" placeholder="Tags, comma separated (optional)" autocapitalize="none" autocorrect="off">
+      <input id="tags" placeholder="Tags, comma separated, e.g. idea, q4 (optional)" autocapitalize="none" autocorrect="off">
       <div class="bar"><button class="btn primary" id="save">Save to inbox</button></div>
     </form>`;
   const f = { title: document.getElementById("title"), body: document.getElementById("body"), tags: document.getElementById("tags") };
@@ -397,7 +398,8 @@ function viewNew() {
       }
       if (!saved) throw new ApiError(0, "Couldn't find a free filename.");
       store.del(key);
-      toast("Saved to inbox ✓", "ok");
+      const skipped = skippedTags(f.tags.value);
+      toast(skipped.length ? `Saved ✓ Skipped tag${skipped.length > 1 ? "s" : ""} ${skipped.join(", ")}: tags need a letter.` : "Saved to inbox ✓", "ok");
       go("#/", { replace: true });
     } catch (e) {
       btn.disabled = false;

@@ -37,13 +37,25 @@ export function uniqueFilename(now, title, existing) {
   }
 }
 
+const cleanTag = (part) => part.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+// Obsidian tags need at least one letter; "3" or "67" would also be YAML numbers.
+const validTag = (t) => /[a-z]/.test(t);
+
 export function normalizeTags(raw) {
   const tags = ["inbox"];
   for (const part of String(raw || "").split(",")) {
-    const t = part.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
-    if (t && !tags.includes(t)) tags.push(t);
+    const t = cleanTag(part);
+    if (validTag(t) && !tags.includes(t)) tags.push(t);
   }
   return tags;
+}
+
+/** Tags the user typed that will be skipped (no letters). */
+export function skippedTags(raw) {
+  return String(raw || "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p && !validTag(cleanTag(p)));
 }
 
 /** Note content identical in shape to scripts/capture.py output. */

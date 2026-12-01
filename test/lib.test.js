@@ -10,6 +10,7 @@ import {
   fmField,
   noteTitle,
   normalizeTags,
+  skippedTags,
   preview,
   renderMarkdown,
   slugify,
@@ -43,6 +44,8 @@ test("title falls back to the first line of the body", () => {
 
 test("tags are normalised like capture.py", () => {
   assert.deepEqual(normalizeTags("Onboarding, #People ,inbox,,"), ["inbox", "onboarding", "people"]);
+  assert.deepEqual(normalizeTags("one, two, 3, 67, q4, --"), ["inbox", "one", "two", "q4"]);
+  assert.deepEqual(skippedTags("one, 3, 67, q4"), ["3", "67"]);
 });
 
 test("buildNote produces capture.py-shaped markdown", () => {
