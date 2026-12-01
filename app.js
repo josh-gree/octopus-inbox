@@ -25,7 +25,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.7.1";
+export const VERSION = "0.8.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -598,7 +598,8 @@ function mountCaptureForm(opts) {
   // Notes grow with their content, like a notes app.
   const grow = () => {
     f.notes.style.height = "auto";
-    f.notes.style.height = `${Math.max(f.notes.scrollHeight + 2, Math.round(innerHeight * 0.28))}px`;
+    // Grow in whole 24px lines (min 8) so the page stays on the grid.
+    f.notes.style.height = `${Math.max(8, Math.ceil(f.notes.scrollHeight / 24)) * 24}px`;
   };
   f.notes.addEventListener("input", grow);
   grow();
