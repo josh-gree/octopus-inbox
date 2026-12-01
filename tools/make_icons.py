@@ -1,30 +1,36 @@
 #!/usr/bin/env python3
-"""Draw the app icons (a small white octopus on teal) as PNGs. Standard library only."""
+"""Draw the app icons: a green terminal prompt `>_` on near-black. Standard library only.
+
+Artwork stays inside the central 60% so it survives Android's maskable crop (circle, squircle…).
+"""
 
 import struct
 import zlib
 from pathlib import Path
 
-BG = (15, 118, 110)
-FG = (255, 255, 255)
-EYE = (4, 47, 46)
+BG = (17, 17, 17)        # --bg (dark)
+FG = (143, 191, 106)     # --hi (dark)
+
+
+def dist_to_segment(px, py, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    cx, cy = ax + t * dx, ay + t * dy
+    return ((px - cx) ** 2 + (py - cy) ** 2) ** 0.5
 
 
 def shade(x: float, y: float):
-    """Colour at a point in a 1x1 icon (artwork kept inside the maskable safe zone)."""
-    def circle(cx, cy, r):
-        return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
-
-    for ex in (0.41, 0.59):
-        if circle(ex, 0.43, 0.04):
-            return EYE
-    if circle(0.5, 0.43, 0.25):
+    """Colour at a point in a 1x1 icon."""
+    stroke = 0.045  # half-width of the chevron stroke
+    # ">" chevron: two strokes meeting at a point
+    if (
+        dist_to_segment(x, y, 0.30, 0.36, 0.46, 0.50) <= stroke
+        or dist_to_segment(x, y, 0.46, 0.50, 0.30, 0.64) <= stroke
+    ):
         return FG
-    if 0.25 <= x <= 0.75 and 0.43 <= y <= 0.66:
+    # "_" cursor block
+    if 0.52 <= x <= 0.70 and 0.60 <= y <= 0.68:
         return FG
-    for i in range(5):
-        if circle(0.29 + i * 0.105, 0.68, 0.06):
-            return FG
     return BG
 
 

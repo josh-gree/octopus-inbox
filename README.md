@@ -12,7 +12,7 @@ It talks straight to the GitHub API from the browser. Each save is a commit to t
    - Repository access: **Only select repositories** → `my-octopus-brain`
    - Permissions → Repository → **Contents: Read and write** (nothing else)
    - Pick an expiry and copy the token
-2. **Open the app URL in Chrome** on the phone → ⋮ menu → **Install app** (or *Add to Home screen*). On iPhone use Safari → Share → *Add to Home Screen*.
+2. **Open the app URL in Chrome** on the phone and tap **[install]** at the top of the inbox (or ⋮ menu → **Install app**). It then opens full-screen from its own home-screen icon, shows up in the app drawer, and appears in Android's **Share** menu. On iPhone use Safari → Share → *Add to Home Screen*.
 3. Open it from the home screen → **Settings** → paste the token, your GitHub username, and leave repo `my-octopus-brain`, branch `main`, folder `00_Inbox` → **Save & test**.
 
 Long-press the icon for a **New inbox item** shortcut.

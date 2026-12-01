@@ -25,7 +25,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.8.1";
+export const VERSION = "0.9.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -296,8 +296,9 @@ function draftKeys() {
 // ---------- views ----------
 async function viewList() {
   setHeader("", {
-    actions: `<button class="icon" id="refresh" aria-label="Refresh">${ICON.refresh}</button><a class="icon" href="#/settings" aria-label="Settings">${ICON.settings}</a>`,
+    actions: `<button class="icon" id="install" type="button" hidden>install</button><button class="icon" id="refresh" aria-label="Refresh">${ICON.refresh}</button><a class="icon" href="#/settings" aria-label="Settings">${ICON.settings}</a>`,
   });
+  syncInstallButton();
 
   const draw = (notes, error = "") => {
     const drafts = draftKeys();
@@ -803,6 +804,34 @@ function viewSettings() {
     }
   });
 }
+
+// ---------- install to home screen ----------
+let installPrompt = null;
+const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+function syncInstallButton() {
+  const b = document.getElementById("install");
+  if (!b) return;
+  b.hidden = !installPrompt || isInstalled();
+  b.onclick = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === "accepted") installPrompt = null;
+    syncInstallButton();
+  };
+}
+
+window.addEventListener("beforeinstallprompt", (ev) => {
+  ev.preventDefault(); // show our own [install] instead of Chrome's mini bar
+  installPrompt = ev;
+  syncInstallButton();
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  syncInstallButton();
+  toast("Installed. Open it from your home screen.", "ok");
+});
 
 // ---------- router ----------
 function route() {
