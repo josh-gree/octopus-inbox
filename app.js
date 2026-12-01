@@ -25,7 +25,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.6.1";
+export const VERSION = "0.6.2";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -793,9 +793,7 @@ function viewSettings() {
       </div></section>
       <p class="result" id="result" role="status"></p>
       <div class="bar"><button class="btn primary" id="save">Save and test</button></div>
-      <p class="help center">Octopus Inbox <span id="ver"></span></p>
     </form>`;
-  document.getElementById("ver").textContent = VERSION;
   document.getElementById("form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const next = {};
