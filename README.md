@@ -30,6 +30,7 @@ The token is kept in this app's browser storage **on the phone only**. It's neve
   - Unlike Raycast, the phone can't fetch a page's title for a typed URL (browsers block it), but sharing from Chrome passes the page title along.
 - **View** with light Markdown rendering (tasks, wikilinks, callouts) and images: `![[photo.jpg]]` embeds are loaded from `90_System/Attachments` with your token (the vault is private); other files open on tap.
 - **Edit** uses the same form as New: title, notes, URL, images/files (add new, or remove from the note), tags, project, area. Frontmatter the form doesn't own (summary, people, ai_processed…) is kept in place, and `updated:` is bumped. Saving without changes writes nothing.
+- **Live-preview Markdown editor** (CodeMirror 6, the engine Obsidian uses): lines you aren't editing look like the rendered note; the line with the cursor shows raw Markdown. Lists and tasks continue on Enter, brackets auto-close, tap a checkbox to tick it, and a shortcut row above the keyboard does `#` `**` `_` `-` `[ ]` `>` `` ` `` `[[`.
 - **Drafts survive** closing the app or being offline. Unsaved work is listed at the top until it's saved.
 - **Delete** a note (with an in-app confirm). It's a normal commit, so it can be recovered from the vault's git history.
 - **No silent overwrites**: if the note changed elsewhere since you opened it, the save is refused and your text is kept as a draft.
@@ -46,6 +47,7 @@ npm test                     # node --test (pure helpers in lib.js)
 python3 -m http.server 8000  # then open http://localhost:8000
 python3 tools/make_icons.py  # regenerate icons/
 node tools/parity-raycast.mjs   # compare with the Raycast capture (needs the vault checked out at ~/src/my-octopus-brain)
+cd editor && npm install && npm run build   # rebuild vendor/editor.js (CodeMirror 6 live-preview editor)
 ```
 
 Deploys via GitHub Pages from `main` (`/`). Bump `VERSION` in `app.js` and `CACHE` in `sw.js` when shipping changes. The version shows at the bottom of every screen.

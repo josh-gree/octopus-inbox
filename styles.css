@@ -239,3 +239,44 @@ main { padding: 0 var(--gutter) var(--lh); }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; }
 }
+
+/* ---------- live-preview Markdown editor (CodeMirror) ----------
+ * Matches .md above: same font, 24px lines, same colours. Selectors are 3 classes deep so they
+ * beat CodeMirror's injected base theme.
+ */
+.compose .cm-host .cm-editor { min-height: calc(var(--lh) * 8); background: transparent; }
+.compose .cm-host .cm-editor.cm-focused { outline: none; }
+.compose .cm-host .cm-scroller { font-family: var(--font); line-height: var(--lh); overflow: visible; }
+.compose .cm-host .cm-content { padding: 0; min-height: calc(var(--lh) * 8); caret-color: var(--hi); }
+.compose .cm-host .cm-line { padding: 0; }
+.compose .cm-host .cm-placeholder { color: var(--dim); }
+.compose .cm-host .cm-cursor { border-left: 2px solid var(--hi); }
+
+.cm-host .cm-hline1, .cm-host .cm-hline3 { font-weight: 700; }
+.cm-host .cm-hline2 { font-weight: 700; color: var(--hi); }
+.cm-host .cm-hline4, .cm-host .cm-hline5, .cm-host .cm-hline6 { font-weight: 700; color: var(--dim); }
+.cm-host .cm-strong { font-weight: 700; }
+.cm-host .cm-em { font-style: italic; }
+.cm-host .cm-strike { text-decoration: line-through; }
+.cm-host .cm-link { color: var(--hi); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.cm-host .cm-wikilink, .cm-host .cm-code { color: var(--hi); }
+.cm-host .cm-mark { color: var(--dim); font-weight: 400; font-style: normal; text-decoration: none; }
+.compose .cm-host .cm-qline { color: var(--dim); }
+.compose .cm-host .cm-qpad { padding-left: 2ch; box-shadow: inset 1px 0 var(--dim); }
+.compose .cm-host .cm-codeline { padding-left: 2ch; color: var(--dim); }
+.compose .cm-host .cm-codeline .cm-code { color: inherit; }
+.compose .cm-host .cm-hr { background: linear-gradient(var(--faint), var(--faint)) center / 100% 1px no-repeat; }
+.compose .cm-host .cm-done { color: var(--dim); }
+.cm-host .cm-task-box {
+  display: inline-block; box-sizing: border-box;
+  width: 1ch; height: 1ch; border: 1px solid var(--dim);
+  vertical-align: -1px; text-indent: 0; cursor: pointer;
+}
+.cm-host .cm-task-box.checked { background: var(--hi); border-color: var(--hi); }
+
+/* Markdown shortcut row: sits in the bottom bar, above the keyboard. */
+.md-tools { display: flex; flex: 1; min-width: 0; gap: 0; overflow-x: auto; scrollbar-width: none; margin-left: -1ch; }
+.md-tools::-webkit-scrollbar { display: none; }
+.md-tools button { flex: none; min-width: 4ch; height: 48px; padding: 0 1ch; color: var(--dim); cursor: pointer; }
+.md-tools button:active { color: var(--hi); }
+.bar .md-tools + .btn.quiet { margin-right: 0; }

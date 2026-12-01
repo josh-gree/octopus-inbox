@@ -25,7 +25,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.9.1";
+export const VERSION = "0.10.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -509,6 +509,16 @@ function mountCaptureForm(opts) {
         <label class="field"><span>area:</span><select id="area">${options(para.areas, d.area)}</select></label>
       </div></div>
       <div class="bar">
+        <div class="md-tools" id="md-tools" hidden>
+          <button type="button" data-cmd="heading" aria-label="Heading">#</button>
+          <button type="button" data-cmd="bold" aria-label="Bold">**</button>
+          <button type="button" data-cmd="italic" aria-label="Italic">_</button>
+          <button type="button" data-cmd="list" aria-label="List">-</button>
+          <button type="button" data-cmd="task" aria-label="Task">[ ]</button>
+          <button type="button" data-cmd="quote" aria-label="Quote">&gt;</button>
+          <button type="button" data-cmd="code" aria-label="Code">\`</button>
+          <button type="button" data-cmd="wikilink" aria-label="Wikilink">[[</button>
+        </div>
         ${opts.discardLabel ? `<button type="button" class="btn quiet" id="discard">${esc(opts.discardLabel)}</button>` : ""}
         <button class="btn primary" id="save">${esc(opts.submitLabel)}</button>
       </div>
@@ -606,6 +616,7 @@ function mountCaptureForm(opts) {
   grow();
 
   if (opts.autofocus) f.notes.focus();
+  upgradeNotes(f, persist);
 
   document.getElementById("form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -643,6 +654,48 @@ function mountCaptureForm(opts) {
         "error",
       );
     }
+  });
+}
+
+// ---------- live-preview Markdown editor (CodeMirror 6, bundled in vendor/editor.js) ----------
+let editorModule = null;
+const loadEditor = () => (editorModule ||= import("./vendor/editor.js").catch((e) => ((editorModule = null), Promise.reject(e))));
+
+/** Swap the notes <textarea> for the Markdown editor. If it can't load, the textarea keeps working. */
+async function upgradeNotes(f, persist) {
+  const ta = f.notes;
+  let mod;
+  try {
+    mod = await loadEditor();
+  } catch {
+    return;
+  }
+  if (!ta.isConnected) return;
+  const hadFocus = document.activeElement === ta;
+  const host = document.createElement("div");
+  host.className = "compose-notes cm-host";
+  ta.replaceWith(host);
+  const view = mod.createMarkdownEditor(host, { doc: ta.value, placeholder: ta.placeholder, onChange: () => persist() });
+  f.notes = {
+    get value() {
+      return view.state.doc.toString();
+    },
+    set value(v) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: v } });
+    },
+    focus: () => view.focus(),
+  };
+  if (hadFocus) view.focus();
+
+  const tools = document.getElementById("md-tools");
+  if (!tools) return;
+  tools.hidden = false;
+  tools.addEventListener("mousedown", (e) => e.preventDefault()); // keep the keyboard up
+  tools.addEventListener("click", (e) => {
+    const cmd = e.target.closest("[data-cmd]")?.dataset.cmd;
+    if (!cmd) return;
+    if (!view.hasFocus) view.focus();
+    mod.commands[cmd](view);
   });
 }
 

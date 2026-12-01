@@ -1,6 +1,6 @@
 // App-shell cache so the app opens offline. GitHub API calls are never cached here.
-const CACHE = "octopus-inbox-v17";
-const SHELL = ["./", "index.html", "app.js", "lib.js", "styles.css", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+const CACHE = "octopus-inbox-v18";
+const SHELL = ["./", "index.html", "app.js", "lib.js", "styles.css", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "vendor/editor.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
