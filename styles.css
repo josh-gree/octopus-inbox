@@ -283,12 +283,10 @@ main { padding: 0 var(--gutter) var(--lh); }
 .md-tools button:active { color: var(--hi); }
 .bar .md-tools + .btn.quiet { margin-right: 0; }
 
-/* Voice dictation */
-.icon.mic.on { color: var(--hi); }
-.icon.mic.on::before { content: "[\25CF "; }
-.dictation {
-  position: sticky; bottom: calc(48px + env(safe-area-inset-bottom)); z-index: 5;
-  margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter);
-  background: var(--bg); color: var(--dim);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+/* Voice capture */
+.voice { padding-top: var(--lh); }
+.wave { margin: 0; font: inherit; line-height: 16px; height: 48px; color: var(--hi); white-space: pre; overflow: hidden; } /* 3 rows × 16px = 2 grid lines */
+.voice-state { color: var(--dim); margin-top: var(--half); }
+.voice-text { margin-top: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; min-height: calc(var(--lh) * 6); }
+.voice-text .interim { color: var(--dim); }
+.voice + .bar .btn.quiet { margin-right: auto; }

@@ -26,7 +26,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.11.0";
+export const VERSION = "0.12.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -309,11 +309,11 @@ async function viewList() {
             const name = k.slice("draft:".length);
             const d = store.get(k, {});
             const label =
-              name === "new"
+              name === "new" || name === "voice"
                 ? captureTitle({ title: d.title, notes: d.notes ?? d.body ?? "", url: d.url })
                 : d.fields?.title || noteTitle(d.body || "", name);
-            const href = name === "new" ? "#/new" : `#/edit/${enc(name)}`;
-            return `<a class="slip" href="${href}"><div class="slip-top"><h3>${esc(label)}</h3></div><p>${name === "new" ? "New capture" : "Edits"} not saved yet. Tap to finish.</p></a>`;
+            const href = name === "new" ? "#/new" : name === "voice" ? "#/voice" : `#/edit/${enc(name)}`;
+            return `<a class="slip" href="${href}"><div class="slip-top"><h3>${esc(label)}</h3></div><p>${name === "new" ? "New capture" : name === "voice" ? "Voice note" : "Edits"} not saved yet. Tap to finish.</p></a>`;
           })
           .join("")}</div></section>`
       : "";
@@ -509,9 +509,7 @@ function mountCaptureForm(opts) {
         <label class="field"><span>project:</span><select id="project">${options(para.projects, d.project)}</select></label>
         <label class="field"><span>area:</span><select id="area">${options(para.areas, d.area)}</select></label>
       </div></div>
-      <p class="dictation" id="dictation" hidden></p>
       <div class="bar">
-        <button type="button" class="icon mic" id="mic" hidden>mic</button>
         <div class="md-tools" id="md-tools" hidden>
           <button type="button" data-cmd="heading" aria-label="Heading">#</button>
           <button type="button" data-cmd="bold" aria-label="Bold">**</button>
@@ -620,7 +618,6 @@ function mountCaptureForm(opts) {
 
   if (opts.autofocus) f.notes.focus();
   upgradeNotes(f, persist);
-  setupDictation(f, persist, opts.startVoice);
 
   document.getElementById("form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -661,7 +658,7 @@ function mountCaptureForm(opts) {
   });
 }
 
-// ---------- voice dictation (Chrome's built-in speech recognition: free, no key) ----------
+// ---------- voice capture (Chrome's built-in speech recognition: free, no key) ----------
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 let dictation = null; // the running session, stopped when leaving the screen
 
@@ -670,86 +667,229 @@ function stopDictation() {
   dictation = null;
 }
 
-function setupDictation(f, persist, autoStart) {
-  const btn = document.getElementById("mic");
-  const line = document.getElementById("dictation");
-  if (!SpeechRec || !btn) return;
-  btn.hidden = false;
+const WAVE_CHARS = " ▁▂▃▄▅▆▇█";
+const WAVE_ROWS = 3; // 3 rows × 8 steps = 24 levels, drawn in the grid font
 
-  const insert = (phrase) => {
-    if (f.notes.insert) f.notes.insert(phrase);
-    else {
-      const ta = f.notes;
-      const text = dictationText(ta.value.slice(0, ta.selectionStart), phrase);
-      ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end");
+/** Live waveform from the microphone level (or, if the mic can't be shared, from detected speech). */
+function startWave(el) {
+  const cols = () => Math.max(8, Math.floor(el.clientWidth / 9));
+  let levels = new Array(cols()).fill(0);
+  let analyser = null;
+  let stream = null;
+  let ctx = null;
+  let speaking = 0; // fallback: ms timestamp until which we treat it as speech
+  let paused = false;
+  let raf = 0;
+  let last = 0;
+  const buf = new Uint8Array(1024);
+
+  const draw = () => {
+    const rows = [];
+    for (let r = WAVE_ROWS - 1; r >= 0; r--) {
+      rows.push(levels.map((lvl) => WAVE_CHARS[Math.max(0, Math.min(8, lvl - r * 8))]).join(""));
     }
-    persist();
+    el.textContent = rows.join("\n");
   };
 
-  const show = (listening, interim = "") => {
-    btn.textContent = listening ? "stop" : "mic";
-    btn.classList.toggle("on", listening);
-    line.hidden = !listening;
-    line.textContent = interim || "listening…";
+  const tick = (t) => {
+    raf = requestAnimationFrame(tick);
+    if (t - last < 50) return; // ~20 fps is plenty for a terminal
+    last = t;
+    let v = 0;
+    if (!paused) {
+      if (analyser) {
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const x of buf) sum += ((x - 128) / 128) ** 2;
+        v = Math.min(1, Math.sqrt(sum / buf.length) * 6);
+      } else if (performance.now() < speaking) v = 0.25 + Math.random() * 0.6;
+    }
+    const n = cols();
+    if (levels.length !== n) levels = new Array(n).fill(0);
+    levels.shift();
+    levels.push(paused ? 0 : Math.max(1, Math.round(v * WAVE_ROWS * 8)));
+    draw();
+  };
+  raf = requestAnimationFrame(tick);
+
+  const releaseMic = () => {
+    stream?.getTracks().forEach((tr) => tr.stop());
+    ctx?.close().catch(() => {});
+    analyser = stream = ctx = null;
   };
 
-  const start = () => {
-    stopDictation();
-    let active = true;
-    const rec = new SpeechRec();
+  (async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      ctx = new AudioContext();
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+    } catch {
+      releaseMic(); // fall back to speech-driven waves
+    }
+  })();
+
+  return {
+    heard: () => (speaking = performance.now() + 700),
+    pause: (p) => (paused = p),
+    releaseMic, // if recognition can't get the mic while we hold it
+    get hasMic() {
+      return !!analyser;
+    },
+    stop() {
+      cancelAnimationFrame(raf);
+      releaseMic();
+    },
+  };
+}
+
+function viewVoice() {
+  setHeader("voice", { back: true });
+  if (!SpeechRec) {
+    app.innerHTML = `<p class="banner">Voice isn't available in this browser. Open the app in Chrome, or use the keyboard's mic button on a new note.</p>`;
+    return;
+  }
+  const saved = store.get("draft:voice", { notes: "" });
+  let text = saved.notes || "";
+  let interim = "";
+
+  app.innerHTML = `<section class="voice">
+      <pre class="wave" id="wave" aria-hidden="true"></pre>
+      <p class="voice-state" id="vstate">starting…</p>
+      <p class="voice-text" id="vtext"></p>
+    </section>
+    <div class="bar">
+      <button type="button" class="btn quiet" id="vdiscard">discard</button>
+      <button type="button" class="icon" id="vpause">pause</button>
+      <button type="button" class="icon" id="vedit">edit</button>
+      <button type="button" class="btn primary" id="vsave">save</button>
+    </div>`;
+  const $ = (id) => document.getElementById(id);
+  const drawText = () => {
+    $("vtext").innerHTML = `${esc(text)}${interim ? `<span class="interim">${esc(dictationText(text, interim))}</span>` : ""}`;
+    if (!text && !interim) $("vtext").innerHTML = `<span class="interim">Start talking.</span>`;
+  };
+  const keep = () => (text ? store.set("draft:voice", { notes: text }) : store.del("draft:voice"));
+  drawText();
+
+  const wave = startWave($("wave"));
+  let active = false;
+  let rec = null;
+  let retriedWithoutMeter = false;
+
+  const setState = (s) => ($("vstate").textContent = s);
+  const listen = () => {
+    active = true;
+    wave.pause(false);
+    $("vpause").textContent = "pause";
+    rec = new SpeechRec();
     rec.lang = navigator.language || "en-GB";
     rec.interimResults = true;
-    rec.continuous = false; // one phrase per session, restarted below: avoids Android's repeated-result bug
+    rec.continuous = false; // one phrase per session, restarted on end: avoids Android's repeated-result bug
+    rec.onstart = () => setState("listening");
+    rec.onspeechstart = () => wave.heard();
     rec.onresult = (e) => {
-      let interim = "";
+      interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
-        if (r.isFinal) insert(r[0].transcript);
+        if (r.isFinal) text += dictationText(text, r[0].transcript);
         else interim += r[0].transcript;
       }
-      show(true, interim.trim());
+      wave.heard();
+      keep();
+      drawText();
     };
     rec.onerror = (e) => {
       if (e.error === "no-speech" || e.error === "aborted") return; // keep listening
+      if (e.error === "audio-capture" && wave.hasMic && !retriedWithoutMeter) {
+        retriedWithoutMeter = true; // the level meter is holding the mic: let speech have it
+        wave.releaseMic();
+        return;
+      }
       active = false;
-      const msg = {
-        "not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
-        "service-not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
-        network: "Voice needs an internet connection.",
-        "audio-capture": "No microphone found.",
-      }[e.error] || `Voice stopped: ${e.error}`;
-      toast(msg, "error");
+      setState("stopped");
+      toast(
+        {
+          "not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
+          "service-not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
+          network: "Voice needs an internet connection.",
+          "audio-capture": "No microphone found.",
+        }[e.error] || `Voice stopped: ${e.error}`,
+        "error",
+      );
     };
     rec.onend = () => {
-      if (active) {
+      interim = "";
+      drawText();
+      if (!active) return;
+      setTimeout(() => {
+        if (!active) return;
         try {
           rec.start();
-        } catch {
-          setTimeout(() => active && rec.start(), 250);
-        }
-      } else show(false);
-    };
-    dictation = {
-      stop() {
-        active = false;
-        try {
-          rec.stop();
         } catch {}
-        show(false);
-      },
+      }, 120);
     };
     try {
       rec.start();
-      show(true);
     } catch {
       active = false;
-      toast("Tap mic to start voice.", "");
+      setState("tap resume to start");
+      $("vpause").textContent = "resume";
+    }
+  };
+  const halt = () => {
+    active = false;
+    try {
+      rec?.stop();
+    } catch {}
+    wave.pause(true);
+    setState("paused");
+    $("vpause").textContent = "resume";
+  };
+
+  dictation = {
+    stop() {
+      active = false;
+      try {
+        rec?.abort();
+      } catch {}
+      wave.stop();
+    },
+  };
+
+  $("vpause").onclick = () => (active ? halt() : listen());
+  $("vdiscard").onclick = () => {
+    store.del("draft:voice");
+    stopDictation();
+    go("#/", { replace: true });
+  };
+  $("vedit").onclick = () => {
+    const all = (text + (interim ? dictationText(text, interim) : "")).trim();
+    const d = loadNewDraft();
+    store.set("draft:new", { ...d, attachments: undefined, notes: [d.notes, all].filter(Boolean).join("\n\n") });
+    store.del("draft:voice");
+    stopDictation();
+    go("#/new", { replace: true });
+  };
+  $("vsave").onclick = async () => {
+    const all = (text + (interim ? dictationText(text, interim) : "")).trim();
+    if (!all) return toast("Nothing heard yet.");
+    halt();
+    const btn = $("vsave");
+    btn.disabled = true;
+    btn.textContent = "saving";
+    try {
+      await saveNewCapture({ ...EMPTY_FIELDS, notes: all }, [], new Date(), 0);
+      store.del("draft:voice");
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = "save";
+      toast(`${e.message} Your words are kept on this phone.`, "error");
     }
   };
 
-  btn.addEventListener("mousedown", (e) => e.preventDefault()); // keep the editor's cursor
-  btn.addEventListener("click", () => (dictation ? stopDictation() : start()));
-  if (autoStart) start();
+  listen();
 }
 
 // ---------- live-preview Markdown editor (CodeMirror 6, bundled in vendor/editor.js) ----------
@@ -779,12 +919,6 @@ async function upgradeNotes(f, persist) {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: v } });
     },
     focus: () => view.focus(),
-    insert(phrase) {
-      const sel = view.state.selection.main;
-      const text = dictationText(view.state.sliceDoc(Math.max(0, sel.from - 200), sel.from), phrase);
-      if (!text) return;
-      view.dispatch({ changes: { from: sel.from, to: sel.to, insert: text }, selection: { anchor: sel.from + text.length }, scrollIntoView: true });
-    },
   };
   if (hadFocus) view.focus();
 
@@ -810,40 +944,42 @@ function loadNewDraft() {
   return { ...EMPTY_FIELDS, ...d, notes: d.notes ?? d.body ?? "", attachments: [] };
 }
 
-function viewNew({ voice = false } = {}) {
+/** Create a new inbox note (shared by the New form and the voice screen). */
+async function saveNewCapture(v, attachments, now, uploaded) {
+  const { title, content } = buildCapture({ ...v, attachments, now });
+  const existing = new Set(store.get("notes", []).map((n) => n.name));
+  let saved;
+  for (let attempt = 0; attempt < 20 && !saved; attempt++) {
+    const name = candidateFilename(now, title, attempt);
+    if (existing.has(name)) continue;
+    try {
+      saved = await putNote(name, content, { message: `inbox: add ${name} (phone)` });
+    } catch (e) {
+      if (e.status === 422) continue; // file already exists: try the next suffix
+      throw e;
+    }
+  }
+  if (!saved) throw new ApiError(0, "Couldn't find a free filename.");
+  const extra = uploaded ? ` (+${uploaded} attachment${uploaded === 1 ? "" : "s"})` : "";
+  toast(`Captured: ${title}${extra}${skippedNote(v.tags)}`, "ok");
+  go("#/", { replace: true });
+}
+
+function viewNew() {
   setHeader("new", { back: true, actions: `<button class="icon" id="paste" type="button">paste</button>` });
   const d = loadNewDraft();
   mountCaptureForm({
     key: "new",
     fields: d,
     submitLabel: "save",
-    autofocus: !voice && !d.title && !d.notes && !d.url,
-    startVoice: voice,
+    autofocus: !d.title && !d.notes && !d.url,
     saveDraft: (v) => {
       const { attachments, ...rest } = v;
       if (Object.values(rest).some(Boolean)) store.set("draft:new", rest);
       else store.del("draft:new");
     },
     clearDraft: () => store.del("draft:new"),
-    onSubmit: async (v, attachments, now, uploaded) => {
-      const { title, content } = buildCapture({ ...v, attachments, now });
-      const existing = new Set(store.get("notes", []).map((n) => n.name));
-      let saved;
-      for (let attempt = 0; attempt < 20 && !saved; attempt++) {
-        const name = candidateFilename(now, title, attempt);
-        if (existing.has(name)) continue;
-        try {
-          saved = await putNote(name, content, { message: `inbox: add ${name} (phone)` });
-        } catch (e) {
-          if (e.status === 422) continue; // file already exists: try the next suffix
-          throw e;
-        }
-      }
-      if (!saved) throw new ApiError(0, "Couldn't find a free filename.");
-      const extra = uploaded ? ` (+${uploaded} attachment${uploaded === 1 ? "" : "s"})` : "";
-      toast(`Captured: ${title}${extra}${skippedNote(v.tags)}`, "ok");
-      go("#/", { replace: true });
-    },
+    onSubmit: saveNewCapture,
   });
 }
 
@@ -997,7 +1133,7 @@ function route() {
   if (view === "note" && arg) return viewNote(decodeURIComponent(arg));
   if (view === "edit" && arg) return viewEdit(decodeURIComponent(arg));
   if (view === "new") return viewNew();
-  if (view === "voice") return viewNew({ voice: true });
+  if (view === "voice") return viewVoice();
   if (view === "settings") return viewSettings();
   return viewList();
 }
