@@ -144,6 +144,15 @@ async function putNote(name, text, { sha, message }) {
   return note;
 }
 
+async function deleteNote(name, sha) {
+  await gh(contentsPath(name), {
+    method: "DELETE",
+    body: { message: `inbox: delete ${name} (phone)`, sha, branch: config().branch },
+  });
+  store.set("notes", store.get("notes", []).filter((n) => n.name !== name));
+  store.del(`draft:${name}`);
+}
+
 // ---------- UI helpers ----------
 let toastTimer;
 function toast(msg, kind = "") {
@@ -220,7 +229,42 @@ async function viewNote(name) {
     app.innerHTML = `${status ? `<p class="status">${esc(status)}</p>` : ""}
       <article class="md">${renderMarkdown(body)}</article>
       ${frontmatter ? `<details class="fm"><summary>Properties</summary><pre>${esc(frontmatter.trim())}</pre></details>` : ""}
-      <p class="filename">${esc(name)}</p>`;
+      <p class="filename">${esc(name)}</p>
+      <div class="danger-zone">
+        <button type="button" class="btn danger" id="del">Delete note</button>
+        <div class="confirm" id="confirm" hidden>
+          <p>Delete this note from the vault? You can still recover it from the vault's git history.</p>
+          <div class="row">
+            <button type="button" class="btn ghost" id="del-cancel">Cancel</button>
+            <button type="button" class="btn danger solid" id="del-yes">Delete</button>
+          </div>
+        </div>
+      </div>`;
+    const delBtn = document.getElementById("del");
+    const confirmBox = document.getElementById("confirm");
+    delBtn.onclick = () => {
+      delBtn.hidden = true;
+      confirmBox.hidden = false;
+    };
+    document.getElementById("del-cancel").onclick = () => {
+      delBtn.hidden = false;
+      confirmBox.hidden = true;
+    };
+    document.getElementById("del-yes").onclick = async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "Deleting…";
+      try {
+        await deleteNote(name, note.sha);
+        toast("Deleted", "ok");
+        go("#/", { replace: true });
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = "Delete";
+        const changed = e.status === 409 || (e.status === 422 && /sha/i.test(e.message));
+        toast(changed ? "This note changed somewhere else. Reload it before deleting." : e.message, "error");
+      }
+    };
   };
   const cached = store.get("notes", []).find((n) => n.name === name);
   if (cached) draw(cached, "Syncing…");

@@ -25,10 +25,11 @@ The token is kept in this app's browser storage **on the phone only**. It's neve
 - **New** note: written as `00_Inbox/YYYY-MM-DD-HHMM-Title-Case-Slug.md` with the same frontmatter as the vault's `scripts/capture.py` (`-1`, `-2`… if the name is taken).
 - **View** with light Markdown rendering (tasks, wikilinks, callouts), and **edit** the body. Frontmatter is preserved and `updated:` is bumped.
 - **Drafts survive** closing the app or being offline. Unsaved work is listed at the top until it's saved.
+- **Delete** a note (with an in-app confirm). It's a normal commit, so it can be recovered from the vault's git history.
 - **No silent overwrites**: if the note changed elsewhere since you opened it, the save is refused and your text is kept as a draft.
 - Works offline for reading the last synced list (app shell is cached by a service worker).
 
-Deleting and triage are deliberately left to the laptop.
+Triage (moving notes into PARA folders) is left to the laptop.
 
 ## Develop
 

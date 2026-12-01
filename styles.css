@@ -127,6 +127,12 @@ textarea { min-height: 52dvh; resize: vertical; line-height: 1.5; }
 .fm { margin-top: 24px; color: var(--muted); font-size: 14px; }
 .fm pre { white-space: pre-wrap; font-size: 13px; }
 .filename { font-size: 12px; color: var(--muted); word-break: break-all; }
+.danger-zone { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
+.btn.danger { color: var(--error); border-color: var(--error); background: transparent; width: 100%; }
+.btn.danger.solid { background: var(--error); color: #fff; }
+.confirm p { margin: 0 0 10px; font-size: 15px; }
+.confirm .row { display: flex; gap: 10px; }
+.confirm .row .btn { flex: 1; }
 
 .toast {
   position: fixed; left: 16px; right: 16px; bottom: calc(100px + env(safe-area-inset-bottom));
