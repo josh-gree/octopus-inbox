@@ -83,7 +83,7 @@ main { max-width: 720px; margin: 0 auto; padding: 0 16px 16px; }
   margin: 0 0 0 calc(5ch + 12px); color: var(--dim);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.slip-meta { display: flex; flex-wrap: wrap; gap: 0 12px; margin-left: calc(5ch + 12px); color: var(--dim); font-size: 13px; }
+.slip-meta { display: flex; flex-wrap: wrap; gap: 0 2ch; margin-left: calc(5ch + 12px); color: var(--dim); }
 .drafts .slip h3 { color: var(--hi); }
 .drafts .slip p { margin-left: 0; }
 
