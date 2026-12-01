@@ -289,4 +289,5 @@ main { padding: 0 var(--gutter) var(--lh); }
 .voice-state { color: var(--dim); margin-top: var(--half); }
 .voice-text { margin-top: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; min-height: calc(var(--lh) * 6); }
 .voice-text .interim { color: var(--dim); }
+.voice + .bar { position: fixed; left: 0; right: 0; margin: 0; z-index: 15; }
 .voice + .bar .btn.quiet { margin-right: auto; }

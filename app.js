@@ -26,7 +26,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.12.0";
+export const VERSION = "0.12.1";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
