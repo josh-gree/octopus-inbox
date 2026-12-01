@@ -505,3 +505,20 @@ export function dictationText(before, phrase) {
   const needsSpace = before && !/\s$/.test(before);
   return (needsSpace ? " " : "") + p;
 }
+
+/**
+ * Join speech-recognition results into one transcript. Chrome on Android sometimes returns each
+ * new result with the earlier words repeated ("pick up", "pick up the milk"); keep only the longest.
+ */
+export function mergeSpeechResults(transcripts) {
+  const parts = [];
+  for (const raw of transcripts) {
+    const t = String(raw).trim().replace(/\s+/g, " ");
+    if (!t) continue;
+    const prev = parts[parts.length - 1];
+    if (prev && t.toLowerCase().startsWith(prev.toLowerCase())) parts[parts.length - 1] = t;
+    else if (prev && prev.toLowerCase().startsWith(t.toLowerCase())) continue;
+    else parts.push(t);
+  }
+  return parts.join(" ");
+}

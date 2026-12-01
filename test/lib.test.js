@@ -7,6 +7,7 @@ import {
   parseCapture,
   captureTitle,
   dictationText,
+  mergeSpeechResults,
   paraEntities,
   parseShare,
   candidateFilename,
@@ -184,4 +185,12 @@ test("dictation joins phrases naturally", () => {
   assert.equal(dictationText("- ", "keep it simple"), "Keep it simple");
   assert.equal(dictationText("- [ ] ", "make a token"), "Make a token");
   assert.equal(dictationText("x", "   "), "");
+});
+
+test("speech results merge, dropping Android's repeated prefixes", () => {
+  assert.equal(mergeSpeechResults(["pick up", " the milk"]), "pick up the milk");
+  assert.equal(mergeSpeechResults(["pick up", "pick up the milk", "pick up the milk today"]), "pick up the milk today");
+  assert.equal(mergeSpeechResults(["call the bank", "and the dentist"]), "call the bank and the dentist");
+  assert.equal(mergeSpeechResults(["Hello world", "hello"]), "Hello world");
+  assert.equal(mergeSpeechResults(["", "  "]), "");
 });

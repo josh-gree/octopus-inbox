@@ -9,6 +9,7 @@ import {
   candidateFilename,
   captureTitle,
   dictationText,
+  mergeSpeechResults,
   isHttpUrl,
   paraEntities,
   parseFilename,
@@ -26,7 +27,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.12.1";
+export const VERSION = "0.13.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -670,77 +671,46 @@ function stopDictation() {
 const WAVE_CHARS = " ▁▂▃▄▅▆▇█";
 const WAVE_ROWS = 3; // 3 rows × 8 steps = 24 levels, drawn in the grid font
 
-/** Live waveform from the microphone level (or, if the mic can't be shared, from detected speech). */
+/**
+ * Waveform driven by the recogniser's own signals (sound detected, words arriving).
+ * We deliberately don't open the mic ourselves: on Android that starves speech recognition.
+ */
 function startWave(el) {
   const cols = () => Math.max(8, Math.floor(el.clientWidth / 9));
   let levels = new Array(cols()).fill(0);
-  let analyser = null;
-  let stream = null;
-  let ctx = null;
-  let speaking = 0; // fallback: ms timestamp until which we treat it as speech
-  let paused = false;
+  let sound = false; // between soundstart and soundend
+  let burst = 0; // ms timestamp: words just arrived
+  let on = false; // listening at all
   let raf = 0;
   let last = 0;
-  const buf = new Uint8Array(1024);
+  let phase = 0;
 
   const draw = () => {
     const rows = [];
-    for (let r = WAVE_ROWS - 1; r >= 0; r--) {
-      rows.push(levels.map((lvl) => WAVE_CHARS[Math.max(0, Math.min(8, lvl - r * 8))]).join(""));
-    }
+    for (let r = WAVE_ROWS - 1; r >= 0; r--) rows.push(levels.map((lvl) => WAVE_CHARS[Math.max(0, Math.min(8, lvl - r * 8))]).join(""));
     el.textContent = rows.join("\n");
   };
-
   const tick = (t) => {
     raf = requestAnimationFrame(tick);
-    if (t - last < 50) return; // ~20 fps is plenty for a terminal
+    if (t - last < 60) return;
     last = t;
+    phase += 0.6;
     let v = 0;
-    if (!paused) {
-      if (analyser) {
-        analyser.getByteTimeDomainData(buf);
-        let sum = 0;
-        for (const x of buf) sum += ((x - 128) / 128) ** 2;
-        v = Math.min(1, Math.sqrt(sum / buf.length) * 6);
-      } else if (performance.now() < speaking) v = 0.25 + Math.random() * 0.6;
-    }
+    const talking = sound || performance.now() < burst;
+    if (talking) v = 0.3 + 0.35 * Math.abs(Math.sin(phase)) + Math.random() * 0.35;
+    else if (on) v = 0.05 + 0.04 * Math.sin(phase / 2); // idle: a low ripple shows it's listening
     const n = cols();
     if (levels.length !== n) levels = new Array(n).fill(0);
     levels.shift();
-    levels.push(paused ? 0 : Math.max(1, Math.round(v * WAVE_ROWS * 8)));
+    levels.push(Math.round(v * WAVE_ROWS * 8));
     draw();
   };
   raf = requestAnimationFrame(tick);
-
-  const releaseMic = () => {
-    stream?.getTracks().forEach((tr) => tr.stop());
-    ctx?.close().catch(() => {});
-    analyser = stream = ctx = null;
-  };
-
-  (async () => {
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      ctx = new AudioContext();
-      analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024;
-      ctx.createMediaStreamSource(stream).connect(analyser);
-    } catch {
-      releaseMic(); // fall back to speech-driven waves
-    }
-  })();
-
   return {
-    heard: () => (speaking = performance.now() + 700),
-    pause: (p) => (paused = p),
-    releaseMic, // if recognition can't get the mic while we hold it
-    get hasMic() {
-      return !!analyser;
-    },
-    stop() {
-      cancelAnimationFrame(raf);
-      releaseMic();
-    },
+    listening: (b) => (on = b),
+    sound: (b) => (sound = b),
+    words: () => (burst = performance.now() + 600),
+    stop: () => cancelAnimationFrame(raf),
   };
 }
 
@@ -750,9 +720,8 @@ function viewVoice() {
     app.innerHTML = `<p class="banner">Voice isn't available in this browser. Open the app in Chrome, or use the keyboard's mic button on a new note.</p>`;
     return;
   }
-  const saved = store.get("draft:voice", { notes: "" });
-  let text = saved.notes || "";
-  let interim = "";
+  let text = store.get("draft:voice", { notes: "" }).notes || ""; // committed words
+  let session = ""; // words from the current recognition session
 
   app.innerHTML = `<section class="voice">
       <pre class="wave" id="wave" aria-hidden="true"></pre>
@@ -761,92 +730,112 @@ function viewVoice() {
     </section>
     <div class="bar">
       <button type="button" class="btn quiet" id="vdiscard">discard</button>
-      <button type="button" class="icon" id="vpause">pause</button>
+      <button type="button" class="icon" id="vtoggle">stop</button>
       <button type="button" class="icon" id="vedit">edit</button>
       <button type="button" class="btn primary" id="vsave">save</button>
     </div>`;
   const $ = (id) => document.getElementById(id);
+  const all = () => (text + (session ? dictationText(text, session) : "")).trim();
   const drawText = () => {
-    $("vtext").innerHTML = `${esc(text)}${interim ? `<span class="interim">${esc(dictationText(text, interim))}</span>` : ""}`;
-    if (!text && !interim) $("vtext").innerHTML = `<span class="interim">Start talking.</span>`;
+    const shown = all();
+    $("vtext").innerHTML = shown ? `${esc(text)}<span class="interim">${esc(session ? dictationText(text, session) : "")}</span>` : `<span class="interim">Start talking.</span>`;
   };
-  const keep = () => (text ? store.set("draft:voice", { notes: text }) : store.del("draft:voice"));
+  const commit = () => {
+    if (session) text += dictationText(text, session);
+    session = "";
+    text ? store.set("draft:voice", { notes: text }) : store.del("draft:voice");
+    drawText();
+  };
   drawText();
 
   const wave = startWave($("wave"));
+  const setState = (s) => ($("vstate").textContent = s);
   let active = false;
   let rec = null;
-  let retriedWithoutMeter = false;
+  let quiet = 0; // consecutive sessions with no speech
 
-  const setState = (s) => ($("vstate").textContent = s);
   const listen = () => {
     active = true;
-    wave.pause(false);
-    $("vpause").textContent = "pause";
+    $("vtoggle").textContent = "stop";
+    wave.listening(true);
+    setState("listening");
     rec = new SpeechRec();
     rec.lang = navigator.language || "en-GB";
     rec.interimResults = true;
-    rec.continuous = false; // one phrase per session, restarted on end: avoids Android's repeated-result bug
+    rec.continuous = true;
     rec.onstart = () => setState("listening");
-    rec.onspeechstart = () => wave.heard();
+    rec.onsoundstart = () => wave.sound(true);
+    rec.onsoundend = () => wave.sound(false);
     rec.onresult = (e) => {
-      interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) text += dictationText(text, r[0].transcript);
-        else interim += r[0].transcript;
-      }
-      wave.heard();
-      keep();
+      quiet = 0;
+      session = mergeSpeechResults([...e.results].map((r) => r[0].transcript));
+      wave.words();
+      setState("listening");
       drawText();
+      if (session) store.set("draft:voice", { notes: all() });
     };
     rec.onerror = (e) => {
-      if (e.error === "no-speech" || e.error === "aborted") return; // keep listening
-      if (e.error === "audio-capture" && wave.hasMic && !retriedWithoutMeter) {
-        retriedWithoutMeter = true; // the level meter is holding the mic: let speech have it
-        wave.releaseMic();
+      if (e.error === "no-speech") {
+        if (++quiet >= 2) setState("can't hear anything. check the mic, or tap stop");
         return;
       }
+      if (e.error === "aborted") return;
       active = false;
-      setState("stopped");
-      toast(
-        {
-          "not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
-          "service-not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
-          network: "Voice needs an internet connection.",
-          "audio-capture": "No microphone found.",
-        }[e.error] || `Voice stopped: ${e.error}`,
-        "error",
-      );
+      const msg = {
+        "not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
+        "service-not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
+        network: "Voice needs an internet connection.",
+        "audio-capture": "Another app is using the microphone.",
+      }[e.error] || `Voice stopped: ${e.error}`;
+      setState(msg);
+      toast(msg, "error");
     };
     rec.onend = () => {
-      interim = "";
-      drawText();
-      if (!active) return;
-      setTimeout(() => {
-        if (!active) return;
-        try {
-          rec.start();
-        } catch {}
-      }, 120);
+      commit();
+      wave.sound(false);
+      if (active) {
+        // Chrome ends sessions after a silence: carry on listening.
+        setTimeout(() => {
+          if (!active) return;
+          try {
+            rec.start();
+          } catch {
+            idle("stopped");
+          }
+        }, 150);
+      } else idle(text ? "stopped" : "stopped. tap listen to try again");
     };
     try {
       rec.start();
     } catch {
-      active = false;
-      setState("tap resume to start");
-      $("vpause").textContent = "resume";
+      idle("tap listen to start");
     }
+  };
+  const idle = (state) => {
+    active = false;
+    wave.listening(false);
+    $("vtoggle").textContent = "listen";
+    setState(state);
   };
   const halt = () => {
     active = false;
     try {
-      rec?.stop();
+      rec?.stop(); // onend commits the last words
     } catch {}
-    wave.pause(true);
-    setState("paused");
-    $("vpause").textContent = "resume";
+    idle("stopped");
   };
+  // Wait for the recogniser to hand over its last words, then continue.
+  const finish = () =>
+    new Promise((resolve) => {
+      if (!rec || !active) return resolve();
+      const prevEnd = rec.onend;
+      rec.onend = (ev) => {
+        prevEnd?.(ev);
+        resolve();
+      };
+      halt();
+      setTimeout(resolve, 1500);
+    });
 
   dictation = {
     stop() {
@@ -858,30 +847,36 @@ function viewVoice() {
     },
   };
 
-  $("vpause").onclick = () => (active ? halt() : listen());
+  $("vtoggle").onclick = () => (active ? halt() : listen());
   $("vdiscard").onclick = () => {
     store.del("draft:voice");
     stopDictation();
     go("#/", { replace: true });
   };
-  $("vedit").onclick = () => {
-    const all = (text + (interim ? dictationText(text, interim) : "")).trim();
+  $("vedit").onclick = async () => {
+    await finish();
+    commit();
     const d = loadNewDraft();
-    store.set("draft:new", { ...d, attachments: undefined, notes: [d.notes, all].filter(Boolean).join("\n\n") });
+    store.set("draft:new", { ...d, attachments: undefined, notes: [d.notes, text.trim()].filter(Boolean).join("\n\n") });
     store.del("draft:voice");
     stopDictation();
     go("#/new", { replace: true });
   };
   $("vsave").onclick = async () => {
-    const all = (text + (interim ? dictationText(text, interim) : "")).trim();
-    if (!all) return toast("Nothing heard yet.");
-    halt();
     const btn = $("vsave");
     btn.disabled = true;
     btn.textContent = "saving";
+    await finish();
+    commit();
+    if (!text.trim()) {
+      btn.disabled = false;
+      btn.textContent = "save";
+      return toast("Nothing heard yet. Tap listen and try again.");
+    }
     try {
-      await saveNewCapture({ ...EMPTY_FIELDS, notes: all }, [], new Date(), 0);
+      await saveNewCapture({ ...EMPTY_FIELDS, notes: text.trim() }, [], new Date(), 0);
       store.del("draft:voice");
+      stopDictation();
     } catch (e) {
       btn.disabled = false;
       btn.textContent = "save";
