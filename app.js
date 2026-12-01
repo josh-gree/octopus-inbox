@@ -25,7 +25,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.6.2";
+export const VERSION = "0.7.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -203,7 +203,7 @@ function hydrateEmbeds(root) {
     b.type = "button";
     b.className = "attachment";
     b.dataset.vaultFile = name;
-    b.innerHTML = `${ICON.image}<span>${esc(name)}${why ? ` · ${esc(why)}` : ""}</span>`;
+    b.textContent = `[${name}]${why ? ` ${why}` : ""}`;
     return b;
   };
   root.querySelectorAll("img[data-vault-src]").forEach(async (img) => {
@@ -227,21 +227,8 @@ function hydrateEmbeds(root) {
 }
 
 // ---------- UI helpers ----------
-const svg = (d, extra = "") =>
-  `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${d}</svg>`;
-const ICON = {
-  back: svg('<path d="M15 5l-7 7 7 7"/>'),
-  refresh: svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
-  settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
-  edit: svg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>'),
-  trash: svg('<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/>'),
-  camera: svg('<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>'),
-  clip: svg('<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>'),
-  plus: svg('<path d="M12 5v14M5 12h14"/>', 'stroke-width="2.4"'),
-  x: svg('<path d="M6 6l12 12M18 6L6 18"/>', 'stroke-width="2.4" width="14" height="14"'),
-  link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', 'width="16" height="16"'),
-  image: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>', 'width="16" height="16"'),
-};
+// Terminal style: plain text instead of icons.
+const ICON = { refresh: "sync", settings: "cfg", edit: "edit", trash: "rm" };
 
 let toastTimer;
 function toast(msg, kind = "") {
@@ -271,7 +258,7 @@ function confirmSheet({ title, body, confirmLabel }) {
     wrap.className = "sheet-wrap";
     wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
         <h2 id="sheet-title">${esc(title)}</h2><p>${esc(body)}</p>
-        <div class="sheet-actions"><button type="button" class="btn quiet" data-a="no">Cancel</button>
+        <div class="sheet-actions"><button type="button" class="btn quiet" data-a="no">cancel</button>
         <button type="button" class="btn destroy" data-a="yes">${esc(confirmLabel)}</button></div></div>`;
     const done = (v) => {
       wrap.classList.remove("open");
@@ -315,7 +302,7 @@ async function viewList() {
   const draw = (notes, error = "") => {
     const drafts = draftKeys();
     const draftHtml = drafts.length
-      ? `<section class="group drafts"><h2 class="group-label">Unsaved on this phone</h2><div class="rows">${drafts
+      ? `<section class="group drafts"><h2 class="group-label">unsaved</h2><div class="rows">${drafts
           .map((k) => {
             const name = k.slice("draft:".length);
             const d = store.get(k, {});
@@ -342,9 +329,9 @@ async function viewList() {
       const proj = fmField(frontmatter, "project").replace(/^\[\[(.*)\]\]$/, "$1");
       const hasLink = !!fmField(frontmatter, "source");
       const meta = [
-        proj ? `<span class="chip">${esc(proj.replace(/^_/, "").replace(/-/g, " "))}</span>` : "",
-        hasLink ? `<span class="glyph" title="Has a link">${ICON.link}</span>` : "",
-        imgs ? `<span class="glyph" title="${imgs} image${imgs > 1 ? "s" : ""}">${ICON.image}${imgs > 1 ? imgs : ""}</span>` : "",
+        proj ? `<span>[[${esc(proj)}]]</span>` : "",
+        hasLink ? `<span>+url</span>` : "",
+        imgs ? `<span>+${imgs} img</span>` : "",
       ].join("");
       const pv = preview(n.text);
       return `<a class="slip" href="#/note/${enc(n.name)}">
@@ -355,11 +342,11 @@ async function viewList() {
       .map((g) => `<section class="group"><h2 class="group-label">${esc(g.label)}</h2><div class="rows">${g.items.map(slip).join("")}</div></section>`)
       .join("");
 
-    app.innerHTML = `<header class="page-head"><h1>Inbox</h1><span class="count">${notes.length || ""}</span></header>
+    app.innerHTML = `<header class="page-head"><h1>~/${esc(config().folder)}</h1><span class="count">${notes.length} item${notes.length === 1 ? "" : "s"}</span></header>
       ${error ? `<p class="banner">${esc(error)}</p>` : ""}
       ${draftHtml}
-      ${notes.length ? list : error ? "" : `<div class="empty"><p class="empty-title">Inbox zero.</p><p>Nothing waiting to be sorted. Capture something below.</p></div>`}
-      <a class="capture-bar" href="#/new"><span>Capture something…</span><span class="capture-plus">${ICON.plus}</span></a>`;
+      ${notes.length ? list : error ? "" : `<div class="empty"><p>0 items. inbox zero.</p></div>`}
+      <a class="capture-bar" href="#/new"><span class="prompt">&gt;</span><span>new note</span><span class="cursor"></span></a>`;
   };
 
   const load = async () => {
@@ -386,9 +373,9 @@ async function viewNote(name) {
   document.getElementById("hdr-del").onclick = async () => {
     if (!current) return toast("Still loading…");
     const ok = await confirmSheet({
-      title: "Delete this note?",
+      title: "rm this note?",
       body: "It's removed from the vault. You can still get it back from the vault's git history.",
-      confirmLabel: "Delete note",
+      confirmLabel: "rm",
     });
     if (!ok) return;
     setSync("busy", "Deleting");
@@ -411,14 +398,14 @@ async function viewNote(name) {
     const f = parseCapture(note.text);
     const d = filenameDate(name);
     const chips = [
-      ...(f.project ? [`<span class="chip strong">${esc(f.project.replace(/^_/, "").replace(/-/g, " "))}</span>`] : []),
-      ...(f.area ? [`<span class="chip strong">${esc(f.area.replace(/^_/, "").replace(/-/g, " "))}</span>`] : []),
+      ...(f.project ? [`<span class="chip">[[${esc(f.project)}]]</span>`] : []),
+      ...(f.area ? [`<span class="chip">[[${esc(f.area)}]]</span>`] : []),
       ...f.tags.split(",").map((t) => t.trim()).filter(Boolean).map((t) => `<span class="chip">#${esc(t)}</span>`),
     ].join("");
     app.innerHTML = `${error ? `<p class="banner">${esc(error)}</p>` : ""}
       <article class="note">
         <header class="note-head">
-          <p class="note-date">${esc(d ? `${dayLabel(d)}, ${timeLabel(d)}` : name)}</p>
+          <p class="note-date">${esc(d ? `${localDate(d)} ${timeLabel(d)}` : name)}</p>
           <h1>${esc(title)}</h1>
           ${chips ? `<div class="chips">${chips}</div>` : ""}
         </header>
@@ -499,7 +486,7 @@ function mountCaptureForm(opts) {
   const options = (list, sel) => {
     const known = list.some((e) => e.wikilink === sel);
     return (
-      `<option value="">None</option>` +
+      `<option value="">-</option>` +
       (sel && !known ? `<option value="${esc(sel)}" selected>${esc(sel.replace(/^_/, "").replace(/-/g, " "))}</option>` : "") +
       list.map((e) => `<option value="${esc(e.wikilink)}"${e.wikilink === sel ? " selected" : ""}>${esc(e.label)}</option>`).join("")
     );
@@ -507,18 +494,18 @@ function mountCaptureForm(opts) {
 
   app.innerHTML = `${opts.notice ? `<p class="banner">${esc(opts.notice)}</p>` : ""}
     <form class="compose" id="form">
-      <input id="title" class="compose-title" placeholder="Title" aria-label="Title (optional)" autocapitalize="sentences" enterkeyhint="next">
-      <textarea id="notes" class="compose-notes" placeholder="What's on your mind?" aria-label="Notes" spellcheck="true" autocapitalize="sentences"></textarea>
+      <input id="title" class="compose-title" placeholder="# title" aria-label="Title (optional)" autocapitalize="sentences" enterkeyhint="next">
+      <textarea id="notes" class="compose-notes" placeholder="type here…" aria-label="Notes" spellcheck="true" autocapitalize="sentences"></textarea>
       <div class="tray">
         <div id="file-list" class="tiles"></div>
-        <label class="tile add"><input type="file" id="camera" accept="image/*" capture="environment" hidden>${ICON.camera}<span>Camera</span></label>
-        <label class="tile add"><input type="file" id="picker" multiple hidden>${ICON.clip}<span>Files</span></label>
+        <label class="tile add"><input type="file" id="camera" accept="image/*" capture="environment" hidden>+ camera</label>
+        <label class="tile add"><input type="file" id="picker" multiple hidden>+ file</label>
       </div>
       <div class="group"><div class="rows">
-        <label class="field"><span>Link</span><input id="url" type="url" inputmode="url" placeholder="https://" autocapitalize="none" autocorrect="off"></label>
-        <label class="field"><span>Tags</span><input id="tags" placeholder="idea, reading" autocapitalize="none" autocorrect="off"></label>
-        <label class="field"><span>Project</span><select id="project">${options(para.projects, d.project)}</select></label>
-        <label class="field"><span>Area</span><select id="area">${options(para.areas, d.area)}</select></label>
+        <label class="field"><span>link:</span><input id="url" type="url" inputmode="url" placeholder="-" autocapitalize="none" autocorrect="off"></label>
+        <label class="field"><span>tags:</span><input id="tags" placeholder="-" autocapitalize="none" autocorrect="off"></label>
+        <label class="field"><span>project:</span><select id="project">${options(para.projects, d.project)}</select></label>
+        <label class="field"><span>area:</span><select id="area">${options(para.areas, d.area)}</select></label>
       </div></div>
       <div class="bar">
         ${opts.discardLabel ? `<button type="button" class="btn quiet" id="discard">${esc(opts.discardLabel)}</button>` : ""}
@@ -535,16 +522,16 @@ function mountCaptureForm(opts) {
 
   const fileList = document.getElementById("file-list");
   const drawFiles = () => {
-    const fileFace = (name) => `<span class="tile-file">${ICON.clip}<em>${esc((parseFilename(name).ext || "file").replace(".", ""))}</em></span>`;
+    const fileFace = (name) => `<span class="tile-file">.${esc((parseFilename(name).ext || "file").replace(".", "").toLowerCase())}</span>`;
     const keptHtml = kept.map(
       (name, i) =>
         `<div class="tile" title="${esc(name)}">${isImageName(name) ? `<img data-vault-src="${esc(name)}" alt="${esc(name)}">` : fileFace(name)}` +
-        `<button type="button" class="tile-x" data-kept="${i}" aria-label="Remove ${esc(name)} from the note">${ICON.x}</button></div>`,
+        `<button type="button" class="tile-x" data-kept="${i}" aria-label="Remove ${esc(name)} from the note">×</button></div>`,
     );
     const newHtml = formFiles.files.map(
       (pf, i) =>
         `<div class="tile fresh" title="${esc(pf.file.name)}">${pf.file.type.startsWith("image/") ? `<img data-local="${i}" alt="${esc(pf.file.name)}">` : fileFace(pf.file.name)}` +
-        `<button type="button" class="tile-x" data-new="${i}" aria-label="Remove ${esc(pf.file.name)}">${ICON.x}</button></div>`,
+        `<button type="button" class="tile-x" data-new="${i}" aria-label="Remove ${esc(pf.file.name)}">×</button></div>`,
     );
     fileList.innerHTML = [...keptHtml, ...newHtml].join("");
     fileList.querySelectorAll("img[data-local]").forEach((img) => {
@@ -668,12 +655,12 @@ function loadNewDraft() {
 }
 
 function viewNew() {
-  setHeader("New capture", { back: true, actions: `<button class="btn quiet small" id="paste" type="button">Paste</button>` });
+  setHeader("new", { back: true, actions: `<button class="icon" id="paste" type="button">paste</button>` });
   const d = loadNewDraft();
   mountCaptureForm({
     key: "new",
     fields: d,
-    submitLabel: "Capture",
+    submitLabel: "save",
     autofocus: !d.title && !d.notes && !d.url,
     saveDraft: (v) => {
       const { attachments, ...rest } = v;
@@ -704,7 +691,7 @@ function viewNew() {
 }
 
 async function viewEdit(name) {
-  setHeader("Edit note", { back: true, actions: `<button class="btn quiet small" id="paste" type="button">Paste</button>` });
+  setHeader("edit", { back: true, actions: `<button class="icon" id="paste" type="button">paste</button>` });
   const key = `draft:${name}`;
   let draft = store.get(key);
   if (draft && !draft.fields) {
@@ -737,9 +724,9 @@ async function viewEdit(name) {
   mountCaptureForm({
     key: name,
     fields: draft ? { ...parsed, ...draft.fields } : parsed,
-    submitLabel: "Save changes",
+    submitLabel: "save",
     notice,
-    discardLabel: draft ? "Discard changes" : "",
+    discardLabel: draft ? "discard" : "",
     onDiscard: () => go(`#/note/${enc(name)}`, { replace: true }),
     saveDraft: (v) => {
       if (same(fieldsOf(v), fieldsOf(parsed)) && !formFiles.files.length) store.del(key);
@@ -776,23 +763,23 @@ function takeShare() {
 }
 
 function viewSettings() {
-  setHeader("Settings", { back: configured() });
+  setHeader("cfg", { back: configured() });
   const c = config();
   const field = (id, label, value, attrs = "") =>
     `<label class="field"><span>${label}</span><input id="${id}" value="${esc(value)}" autocapitalize="none" autocorrect="off" spellcheck="false" ${attrs}></label>`;
   app.innerHTML = `<form class="settings" id="form">
-      <section class="group"><h2 class="group-label">GitHub access</h2><div class="rows">
-        ${field("token", "Token", c.token, 'type="password" placeholder="github_pat_…"')}
-        ${field("owner", "Username", c.owner, 'placeholder="your-username"')}
+      <section class="group"><h2 class="group-label">github</h2><div class="rows">
+        ${field("token", "token:", c.token, 'type="password" placeholder="github_pat_…"')}
+        ${field("owner", "user:", c.owner, 'placeholder="your-username"')}
       </div>
       <p class="help">Make a fine-grained token that can only see your vault repo, with Contents set to Read and write. It's kept on this phone only.</p></section>
-      <section class="group"><h2 class="group-label">Vault</h2><div class="rows">
-        ${field("repo", "Repo", c.repo)}
-        ${field("branch", "Branch", c.branch)}
-        ${field("folder", "Inbox folder", c.folder)}
+      <section class="group"><h2 class="group-label">vault</h2><div class="rows">
+        ${field("repo", "repo:", c.repo)}
+        ${field("branch", "branch:", c.branch)}
+        ${field("folder", "folder:", c.folder)}
       </div></section>
       <p class="result" id="result" role="status"></p>
-      <div class="bar"><button class="btn primary" id="save">Save and test</button></div>
+      <div class="bar"><button class="btn primary" id="save">save + test</button></div>
     </form>`;
   document.getElementById("form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
