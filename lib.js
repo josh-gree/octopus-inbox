@@ -127,39 +127,161 @@ export function captureTitle({ title = "", notes = "", url = "", attachments = [
   return "Quick Capture";
 }
 
+function captureExtraTags(url, attachments) {
+  const extra = [];
+  if (url) extra.push("link");
+  if (attachments.some((a) => isImageName(a.name)) || (url && isDirectImageUrl(url))) extra.push("image");
+  return extra;
+}
+
+/** The project / area / source / tags frontmatter lines a capture writes (in that order). */
+function captureFmLines({ project = "", area = "", url = "", tags = "", attachments = [] }) {
+  const u = url.trim();
+  return {
+    project: project.trim() ? `project: "[[${project.trim()}]]"` : null,
+    area: area.trim() ? `area: "[[${area.trim()}]]"` : null,
+    source: u ? `source: "${yamlEscape(u)}"` : null,
+    tags: `tags: [${normalizeTags(tags, captureExtraTags(u, attachments)).join(", ")}]`,
+  };
+}
+
+/** Body sections as Raycast lays them out: heading, source link, notes, attachments. */
+function captureBody({ heading, label, notes = "", url = "", attachments = [] }) {
+  const u = url.trim();
+  const n = notes.trim();
+  const body = heading ? [`# ${heading}`] : [];
+  if (u) {
+    body.push(`**Source:** [${label}](${u})`);
+    if (isDirectImageUrl(u) && !attachments.some((a) => isImageName(a.name))) body.push(`![${label}](${u})`);
+  }
+  if (n) body.push(n);
+  if (attachments.length) {
+    const lines = attachments.map((a) => (isEmbeddableName(a.name) ? `![[${a.name}]]` : `- [[${a.name}]]`));
+    body.push(n || u ? `## Attachments\n\n${lines.join("\n\n")}` : lines.join("\n\n"));
+  }
+  return body.join("\n\n");
+}
+
 /**
  * Build an inbox note exactly as the Raycast "Capture to Inbox" command does.
  * attachments: [{ name: saved vault filename, originalFilename }]
  */
 export function buildCapture({ title = "", notes = "", url = "", attachments = [], tags = "", project = "", area = "", now }) {
   const today = localDate(now);
-  const trimmedUrl = url.trim();
-  const trimmedNotes = notes.trim();
   const finalTitle = captureTitle({ title, notes, url, attachments });
-
-  const extra = [];
-  if (trimmedUrl) extra.push("link");
-  if (attachments.some((a) => isImageName(a.name)) || (trimmedUrl && isDirectImageUrl(trimmedUrl))) extra.push("image");
-
+  const l = captureFmLines({ project, area, url, tags, attachments });
   const fm = ["---", "type: inbox", "status: inbox", `created: ${today}`, `updated: ${today}`, "para: inbox"];
-  if (project.trim()) fm.push(`project: "[[${project.trim()}]]"`);
-  if (area.trim()) fm.push(`area: "[[${area.trim()}]]"`);
-  if (trimmedUrl) fm.push(`source: "${yamlEscape(trimmedUrl)}"`);
-  fm.push(`tags: [${normalizeTags(tags, extra).join(", ")}]`, 'summary: ""', "ai_processed: false", "---");
+  for (const k of ["project", "area", "source"]) if (l[k]) fm.push(l[k]);
+  fm.push(l.tags, 'summary: ""', "ai_processed: false", "---");
+  const label = title.trim() || url.trim();
+  const body = captureBody({ heading: finalTitle, label, notes, url, attachments });
+  return { title: finalTitle, content: `${fm.join("\n")}\n\n${body}\n` };
+}
 
-  const body = [`# ${finalTitle}`];
-  if (trimmedUrl) {
-    const label = title.trim() || trimmedUrl;
-    body.push(`**Source:** [${label}](${trimmedUrl})`);
-    if (isDirectImageUrl(trimmedUrl) && !attachments.some((a) => isImageName(a.name))) body.push(`![${label}](${trimmedUrl})`);
-  }
-  if (trimmedNotes) body.push(trimmedNotes);
-  if (attachments.length) {
-    const lines = attachments.map((a) => (isEmbeddableName(a.name) ? `![[${a.name}]]` : `- [[${a.name}]]`));
-    body.push(trimmedNotes || trimmedUrl ? `## Attachments\n\n${lines.join("\n\n")}` : lines.join("\n\n"));
-  }
+const AUTO_TAGS = new Set(["inbox", "link", "image"]);
+const EMBED_LINE = /^(?:!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]|- \[\[([^\]|]+)\]\])\s*$/;
+const unquoteYaml = (v) => v.replace(/\\"/g, '"').replace(/\\\\/g, "\\");
 
-  return { title: finalTitle, content: `${fm.join("\n")}\n\n${body.join("\n\n")}\n` };
+function fmTags(frontmatter) {
+  const lines = frontmatter.split(/\r?\n/);
+  const i = lines.findIndex((l) => /^tags:/.test(l));
+  if (i < 0) return [];
+  const inline = /^tags:\s*\[(.*)\]\s*$/.exec(lines[i]);
+  if (inline) return inline[1].split(",").map((t) => t.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+  const out = [];
+  for (let j = i + 1; j < lines.length && /^\s+-\s+/.test(lines[j]); j++) out.push(lines[j].replace(/^\s+-\s+/, "").replace(/^["']|["']$/g, "").trim());
+  return out;
+}
+
+/** Read a note back into the capture form's fields (inverse of buildCapture's layout). */
+export function parseCapture(text) {
+  const { frontmatter, body } = splitFrontmatter(text || "");
+  const lines = body.replace(/\r\n/g, "\n").split("\n");
+  let i = 0;
+  const skipBlank = () => {
+    while (i < lines.length && !lines[i].trim()) i++;
+  };
+  skipBlank();
+  let title = "";
+  let hadHeading = false;
+  const h = /^#\s+(.+?)\s*$/.exec(lines[i] || "");
+  if (h) {
+    title = h[1];
+    hadHeading = true;
+    i++;
+    skipBlank();
+  }
+  let url = "";
+  let label = "";
+  const src = /^\*\*Source:\*\* \[(.*)\]\((\S+)\)\s*$/.exec(lines[i] || "");
+  if (src) {
+    label = src[1];
+    url = src[2];
+    i++;
+    skipBlank();
+    if (lines[i] === `![${label}](${url})`) i++;
+  }
+  let rest = lines.slice(i);
+  let attachments = [];
+  const names = (ls) => ls.map((l) => EMBED_LINE.exec(l)).filter(Boolean).map((m) => m[1] || m[2]);
+  const onlyEmbeds = (ls) => ls.every((l) => !l.trim() || EMBED_LINE.test(l));
+  let j = -1;
+  for (let k = rest.length - 1; k >= 0; k--) if (/^## Attachments\s*$/.test(rest[k])) { j = k; break; }
+  if (j >= 0 && onlyEmbeds(rest.slice(j + 1))) {
+    attachments = names(rest.slice(j + 1));
+    rest = rest.slice(0, j);
+  } else if (rest.some((l) => l.trim()) && onlyEmbeds(rest)) {
+    attachments = names(rest);
+    rest = [];
+  }
+  const fmSource = fmField(frontmatter, "source");
+  const tags = fmTags(frontmatter).filter((t) => !AUTO_TAGS.has(t));
+  const link = (k) => fmField(frontmatter, k).replace(/^\[\[(.*)\]\]$/, "$1");
+  return {
+    title,
+    hadHeading,
+    notes: rest.join("\n").trim(),
+    url: fmSource ? unquoteYaml(fmSource) : url,
+    label,
+    tags: tags.join(", "),
+    project: link("project"),
+    area: link("area"),
+    attachments,
+  };
+}
+
+/**
+ * Write edited capture fields back into a note. Frontmatter keys the form doesn't own are kept as they are;
+ * project / area / source / tags are replaced in place (or added before `summary:`), and `updated` is bumped.
+ * fields.attachments: [{ name }]
+ */
+export function applyCapture(text, fields, today) {
+  const { frontmatter } = splitFrontmatter(text || "");
+  const { title = "", notes = "", url = "", label = "", attachments = [] } = fields;
+  const want = captureFmLines(fields);
+  const inner = frontmatter ? frontmatter.replace(/\r?\n---[ \t]*(\r?\n)?$/, "").split(/\r?\n/).slice(1) : [];
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < inner.length; i++) {
+    const key = (/^([A-Za-z_][\w-]*):/.exec(inner[i]) || [])[1];
+    if (key && key in want) {
+      while (i + 1 < inner.length && /^\s+\S|^\s*-\s/.test(inner[i + 1])) i++; // drop block-list items
+      seen.add(key);
+      if (want[key]) out.push(want[key]);
+      continue;
+    }
+    out.push(inner[i]);
+  }
+  const missing = ["project", "area", "source", "tags"].filter((k) => want[k] && !seen.has(k)).map((k) => want[k]);
+  const at = out.findIndex((l) => /^summary:/.test(l));
+  out.splice(at >= 0 ? at : out.length, 0, ...missing);
+  const u = out.findIndex((l) => /^updated:/.test(l));
+  if (u >= 0) out[u] = `updated: ${today}`;
+  else out.push(`updated: ${today}`);
+  const u2 = url.trim();
+  const heading = title.trim() || (fields.hadHeading ? captureTitle({ notes, url, attachments: [] }) : "");
+  const body = captureBody({ heading, label: label || title.trim() || u2, notes, url, attachments });
+  return `${["---", ...out, "---"].join("\n")}\n\n${body}\n`;
 }
 
 /** `YYYY-MM-DD-HHMM-Slug.md`, then `-1`, `-2`... */
@@ -272,6 +394,13 @@ function inline(raw) {
   let s = escapeHtml(raw);
   const codes = [];
   s = s.replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
+  // Obsidian embeds: images are loaded from the vault by the app (data-vault-src); other files become a tap-to-open button.
+  s = s.replace(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, (_, t) =>
+    isImageName(t)
+      ? `<img class="embed" data-vault-src="${t}" alt="${t}">`
+      : `<button type="button" class="attachment" data-vault-file="${t}">📎 ${t}</button>`,
+  );
+  s = s.replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, '<img class="embed" src="$2" alt="$1" loading="lazy" referrerpolicy="no-referrer">');
   s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, t, a) => `<span class="wikilink">${a || t}</span>`);
   s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");

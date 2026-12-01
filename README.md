@@ -28,7 +28,8 @@ The token is kept in this app's browser storage **on the phone only**. It's neve
   - Files go to `90_System/Attachments/YYYY-MM-DD-HHMM-name.ext` and are embedded with `![[…]]` (images add the `image` tag). Max 20 MB each.
   - **Paste** fills the URL or notes from the clipboard. **Share → Inbox** from any Android app (Chrome, YouTube…) opens a prefilled capture.
   - Unlike Raycast, the phone can't fetch a page's title for a typed URL (browsers block it), but sharing from Chrome passes the page title along.
-- **View** with light Markdown rendering (tasks, wikilinks, callouts), and **edit** the body. Frontmatter is preserved and `updated:` is bumped.
+- **View** with light Markdown rendering (tasks, wikilinks, callouts) and images: `![[photo.jpg]]` embeds are loaded from `90_System/Attachments` with your token (the vault is private); other files open on tap.
+- **Edit** uses the same form as New: title, notes, URL, images/files (add new, or remove from the note), tags, project, area. Frontmatter the form doesn't own (summary, people, ai_processed…) is kept in place, and `updated:` is bumped. Saving without changes writes nothing.
 - **Drafts survive** closing the app or being offline. Unsaved work is listed at the top until it's saved.
 - **Delete** a note (with an in-app confirm). It's a normal commit, so it can be recovered from the vault's git history.
 - **No silent overwrites**: if the note changed elsewhere since you opened it, the save is refused and your text is kept as a draft.

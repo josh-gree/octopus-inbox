@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   attachmentFilename,
+  applyCapture,
   buildCapture,
+  parseCapture,
   captureTitle,
   paraEntities,
   parseShare,
@@ -122,4 +124,50 @@ test("markdown renderer escapes HTML and handles vault syntax", () => {
   assert.ok(html.includes('<details class="callout"><summary>Raw Notes</summary>'));
   assert.ok(!html.includes("<script>"));
   assert.ok(!renderMarkdown("[x](javascript:alert(1))").includes("<a"));
+});
+
+test("image and file embeds", () => {
+  const html = renderMarkdown("![[2026-12-01-1454-IMG.jpg]]\n\n![[notes.pdf]]\n\n![pic](https://x.dev/a.png)\n\n![[a\"b.png|300]]");
+  assert.ok(html.includes('<img class="embed" data-vault-src="2026-12-01-1454-IMG.jpg"'));
+  assert.ok(html.includes('data-vault-file="notes.pdf"'));
+  assert.ok(html.includes('<img class="embed" src="https://x.dev/a.png" alt="pic"'));
+  assert.ok(html.includes('data-vault-src="a&quot;b.png"'));
+  assert.ok(!html.includes("!<span"));
+});
+
+test("edit round-trip: parse then apply gives back the same note", () => {
+  const cases = [
+    { notes: "Just a thought" },
+    { title: "Explicit", notes: "body\n\n## Sub\n- [ ] task", tags: "idea, reading-list", project: "Phone-Inbox", area: "_Glossary" },
+    { url: "https://www.example.com/blog/my-post.html" },
+    { title: "Shared", url: 'https://example.com/"q"', notes: "why" },
+    { url: "https://example.com/pic.png" },
+    { attachments: [{ name: "2026-12-01-1454-IMG.jpg", originalFilename: "IMG.jpg" }] },
+    { notes: "two", attachments: [{ name: "a.pdf", originalFilename: "a.pdf" }, { name: "b.csv", originalFilename: "b.csv" }] },
+    { url: "https://x.dev", attachments: [{ name: "c.png", originalFilename: "c.png" }] },
+  ];
+  for (const c of cases) {
+    const { content } = buildCapture({ ...c, now });
+    const f = parseCapture(content);
+    const again = applyCapture(content, { ...f, attachments: f.attachments.map((name) => ({ name })) }, "2026-12-01");
+    assert.equal(again, content, JSON.stringify(c));
+  }
+});
+
+test("edit keeps frontmatter it doesn't own, in place", () => {
+  const text =
+    '---\ntype: inbox\nstatus: inbox\ncreated: 2026-11-26\nupdated: 2026-11-26\npara: inbox\ntags:\n  - inbox\n  - people\nsummary: "S."\nai_processed: false\npeople: ["[[Chris-Williams]]"]\nproject: "[[Technical-Onboarding]]"\n---\n\n# Questions\n\nAsk [[Chris-Williams|Chris]].\n\n## Part\n\n1. One\n';
+  const f = parseCapture(text);
+  assert.deepEqual(
+    { title: f.title, tags: f.tags, project: f.project, area: f.area, url: f.url, attachments: f.attachments },
+    { title: "Questions", tags: "people", project: "Technical-Onboarding", area: "", url: "", attachments: [] },
+  );
+  const same = applyCapture(text, { ...f, attachments: [] }, "2026-11-26");
+  assert.equal(same, text.replace("tags:\n  - inbox\n  - people", "tags: [inbox, people]"));
+  const edited = applyCapture(text, { ...f, notes: f.notes + "\nMore.", area: "_Glossary", attachments: [{ name: "p.jpg" }] }, "2026-12-01");
+  assert.ok(edited.includes('updated: 2026-12-01\npara: inbox\narea: "[[_Glossary]]"') === false);
+  assert.ok(edited.includes('area: "[[_Glossary]]"\nsummary: "S."'));
+  assert.ok(edited.includes('people: ["[[Chris-Williams]]"]\nproject: "[[Technical-Onboarding]]"\n---'));
+  assert.ok(edited.includes("created: 2026-11-26\nupdated: 2026-12-01"));
+  assert.ok(edited.endsWith("1. One\nMore.\n\n## Attachments\n\n![[p.jpg]]\n"));
 });

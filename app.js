@@ -1,12 +1,16 @@
 import {
   ATTACHMENTS_DIR,
   attachmentFilename,
+  applyCapture,
   buildCapture,
+  isImageName,
+  parseCapture,
   bytesToBase64,
   candidateFilename,
   captureTitle,
   isHttpUrl,
   paraEntities,
+  parseFilename,
   parseShare,
   decodeBase64,
   encodeBase64,
@@ -18,10 +22,9 @@ import {
   renderMarkdown,
   skippedTags,
   splitFrontmatter,
-  touchUpdated,
 } from "./lib.js";
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -164,6 +167,64 @@ async function deleteNote(name, sha) {
   store.del(`draft:${name}`);
 }
 
+// ---------- vault images / files (private repo, so fetched with the token) ----------
+const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+  ".svg": "image/svg+xml", ".avif": "image/avif", ".bmp": "image/bmp", ".heic": "image/heic", ".pdf": "application/pdf",
+  ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm" };
+const blobUrls = new Map();
+
+function vaultBlobUrl(name) {
+  if (!blobUrls.has(name)) {
+    const p = (async () => {
+      const c = config();
+      const full = name.includes("/") ? name : `${ATTACHMENTS_DIR}/${name}`;
+      let res;
+      try {
+        res = await fetch(`https://api.github.com${repoContentsPath(full)}?ref=${enc(c.branch)}`, {
+          headers: { Authorization: `Bearer ${c.token}`, Accept: "application/vnd.github.raw", "X-GitHub-Api-Version": "2022-11-28" },
+        });
+      } catch {
+        throw new ApiError(0, "offline");
+      }
+      if (!res.ok) throw new ApiError(res.status, res.status === 404 ? "not found" : res.statusText);
+      const type = MIME[parseFilename(name).ext.toLowerCase()] || "application/octet-stream";
+      return URL.createObjectURL(new Blob([await res.arrayBuffer()], { type }));
+    })();
+    blobUrls.set(name, p);
+    p.catch(() => blobUrls.delete(name));
+  }
+  return blobUrls.get(name);
+}
+
+function hydrateEmbeds(root) {
+  const openButton = (name, why) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "attachment";
+    b.dataset.vaultFile = name;
+    b.textContent = `🖼 ${name}${why ? ` (${why})` : ""}`;
+    return b;
+  };
+  root.querySelectorAll("img[data-vault-src]").forEach(async (img) => {
+    const name = img.dataset.vaultSrc;
+    img.onerror = () => img.replaceWith(openButton(name, "can't preview, tap to open"));
+    try {
+      img.src = await vaultBlobUrl(name);
+    } catch (e) {
+      img.replaceWith(openButton(name, `couldn't load: ${e.message}`));
+    }
+  });
+  root.addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button[data-vault-file]");
+    if (!b) return;
+    try {
+      window.open(await vaultBlobUrl(b.dataset.vaultFile), "_blank");
+    } catch (e) {
+      toast(`Couldn't open ${b.dataset.vaultFile}: ${e.message}`, "error");
+    }
+  });
+}
+
 // ---------- UI helpers ----------
 let toastTimer;
 function toast(msg, kind = "") {
@@ -200,7 +261,10 @@ async function viewList() {
           .map((k) => {
             const name = k.slice("draft:".length);
             const d = store.get(k, {});
-            const label = name === "new" ? captureTitle({ title: d.title, notes: d.notes ?? d.body ?? "", url: d.url }) : noteTitle(d.body || "", name);
+            const label =
+              name === "new"
+                ? captureTitle({ title: d.title, notes: d.notes ?? d.body ?? "", url: d.url })
+                : d.fields?.title || noteTitle(d.body || "", name);
             const href = name === "new" ? "#/new" : `#/edit/${enc(name)}`;
             return `<a class="item draft" href="${href}"><span class="title">${esc(label)}</span><span class="meta">Draft. Tap to finish saving.</span></a>`;
           })
@@ -260,6 +324,7 @@ async function viewNote(name) {
           </div>
         </div>
       </div>`;
+    hydrateEmbeds(app.querySelector(".md"));
     const delBtn = document.getElementById("del");
     const confirmBox = document.getElementById("confirm");
     delBtn.onclick = () => {
@@ -297,82 +362,11 @@ async function viewNote(name) {
   }
 }
 
-async function viewEdit(name) {
-  setHeader("Edit", { back: true });
-  const key = `draft:${name}`;
-  const draft = store.get(key);
-  let note = store.get("notes", []).find((n) => n.name === name);
-  let warning = "";
-  try {
-    note = await fetchNote(name);
-  } catch (e) {
-    if (!note && !draft) {
-      app.innerHTML = `<p class="status error">${esc(e.message)}</p>`;
-      return;
-    }
-    warning = `${e.message} You can keep editing. It'll stay saved on this phone until you're back online.`;
-  }
-
-  const base = draft ? { sha: draft.sha, text: draft.frontmatter + draft.body } : note;
-  const { frontmatter, body } = splitFrontmatter(base.text);
-  if (draft) {
-    warning ||=
-      note && note.sha !== draft.sha
-        ? "Restored your unsaved draft, but this note has changed on GitHub since. Saving will tell you if it clashes."
-        : "Restored your unsaved draft.";
-  }
-
-  app.innerHTML = `${warning ? `<p class="status">${esc(warning)}</p>` : ""}
-    <form class="editor" id="form">
-      <textarea id="body" spellcheck="true" autocapitalize="sentences" aria-label="Note"></textarea>
-      <div class="bar">
-        ${draft ? `<button type="button" class="btn ghost" id="discard">Discard draft</button>` : ""}
-        <button class="btn primary" id="save">Save</button>
-      </div>
-    </form>`;
-  const ta = document.getElementById("body");
-  ta.value = draft ? draft.body : body;
-
-  ta.addEventListener("input", () => store.set(key, { sha: base.sha, frontmatter, body: ta.value }));
-  document.getElementById("discard")?.addEventListener("click", () => {
-    store.del(key);
-    go(`#/note/${enc(name)}`);
-  });
-
-  document.getElementById("form").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const original = splitFrontmatter(note?.text || "").body;
-    if (note && ta.value === original && note.sha === base.sha) {
-      store.del(key);
-      return go(`#/note/${enc(name)}`, { replace: true });
-    }
-    store.set(key, { sha: base.sha, frontmatter, body: ta.value });
-    let text = touchUpdated(frontmatter, localDate(new Date())) + ta.value;
-    if (!text.endsWith("\n")) text += "\n";
-    const btn = document.getElementById("save");
-    btn.disabled = true;
-    btn.textContent = "Saving…";
-    try {
-      await putNote(name, text, { sha: base.sha, message: `inbox: edit ${name} (phone)` });
-      store.del(key);
-      toast("Saved ✓", "ok");
-      go(`#/note/${enc(name)}`, { replace: true });
-    } catch (e) {
-      btn.disabled = false;
-      btn.textContent = "Save";
-      if (e.status === 409 || (e.status === 422 && /sha/i.test(e.message))) {
-        toast("This note changed somewhere else. Your text is kept as a draft. Copy it, discard the draft, and reapply it.", "error");
-      } else {
-        toast(`${e.message} Your text is saved on this phone.`, "error");
-      }
-    }
-  });
-}
-
-// ---------- New capture (mirrors the Raycast "Capture to Inbox" form) ----------
+// ---------- Capture form (same UI for New and Edit; mirrors the Raycast "Capture to Inbox" form) ----------
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
-let pendingFiles = []; // [{ file, savedName? }] kept in memory while the app is open
-let captureNow = null; // fixed timestamp for a capture, reused if a save is retried
+const EMPTY_FIELDS = { title: "", notes: "", url: "", tags: "", project: "", area: "", attachments: [] };
+// Photos picked in a form live in memory (too big for drafts) until saved: { key, files: [{ file, savedName? }], now }
+let formFiles = { key: null, files: [], now: null };
 
 async function fetchPara() {
   const c = config();
@@ -413,24 +407,29 @@ async function uploadAttachment(pf, now) {
   throw new ApiError(0, "Couldn't find a free attachment filename.");
 }
 
-const EMPTY_DRAFT = { title: "", notes: "", url: "", tags: "", project: "", area: "" };
-function loadNewDraft() {
-  const d = store.get("draft:new", {});
-  return { ...EMPTY_DRAFT, ...d, notes: d.notes ?? d.body ?? "" };
-}
-
-function viewNew() {
-  setHeader("New", { back: true, actions: `<button class="btn small" id="paste" type="button">Paste</button>` });
-  const key = "draft:new";
-  const d = loadNewDraft();
+/**
+ * Render the capture form into #app.
+ * opts: { key, fields, submitLabel, notice, saveDraft(fields), clearDraft(), onSubmit(fields, attachments) }
+ * attachments passed to onSubmit: [{ name, originalFilename }] (kept vault files first, then new uploads)
+ */
+function mountCaptureForm(opts) {
+  if (formFiles.key !== opts.key) formFiles = { key: opts.key, files: [], now: null };
+  const d = { ...EMPTY_FIELDS, ...opts.fields };
+  let kept = [...(d.attachments || [])]; // vault filenames already in the note
   const para = store.get("para", { projects: [], areas: [] });
-  const options = (list, sel) =>
-    `<option value="">None (triage later)</option>` +
-    list.map((e) => `<option value="${esc(e.wikilink)}"${e.wikilink === sel ? " selected" : ""}>${esc(e.label)}</option>`).join("");
+  const options = (list, sel) => {
+    const known = list.some((e) => e.wikilink === sel);
+    return (
+      `<option value="">None (triage later)</option>` +
+      (sel && !known ? `<option value="${esc(sel)}" selected>${esc(sel.replace(/^_/, "").replace(/-/g, " "))}</option>` : "") +
+      list.map((e) => `<option value="${esc(e.wikilink)}"${e.wikilink === sel ? " selected" : ""}>${esc(e.label)}</option>`).join("")
+    );
+  };
 
-  app.innerHTML = `<form class="editor capture" id="form">
+  app.innerHTML = `${opts.notice ? `<p class="status">${esc(opts.notice)}</p>` : ""}
+    <form class="editor capture" id="form">
       <input id="title" placeholder="Title (optional)" autocapitalize="sentences" enterkeyhint="next">
-      <textarea id="notes" class="short" placeholder="Quick thought, pasted snippet, meeting dump…" spellcheck="true" autocapitalize="sentences"></textarea>
+      <textarea id="notes" class="${opts.tallNotes ? "" : "short"}" placeholder="Quick thought, pasted snippet, meeting dump…" spellcheck="true" autocapitalize="sentences"></textarea>
       <input id="url" type="url" inputmode="url" placeholder="URL (optional)" autocapitalize="none" autocorrect="off">
       <div class="files">
         <div class="row">
@@ -442,40 +441,57 @@ function viewNew() {
       <input id="tags" placeholder="Tags: onboarding, idea, reading" autocapitalize="none" autocorrect="off">
       <label class="select">Project<select id="project">${options(para.projects, d.project)}</select></label>
       <label class="select">Area<select id="area">${options(para.areas, d.area)}</select></label>
-      <div class="bar"><button class="btn primary" id="save">Capture to inbox</button></div>
+      <div class="bar">
+        ${opts.discardLabel ? `<button type="button" class="btn ghost" id="discard">${esc(opts.discardLabel)}</button>` : ""}
+        <button class="btn primary" id="save">${esc(opts.submitLabel)}</button>
+      </div>
     </form>`;
 
   const f = {};
-  for (const id of Object.keys(EMPTY_DRAFT)) f[id] = document.getElementById(id);
-  for (const id of ["title", "notes", "url", "tags"]) f[id].value = d[id];
-  const values = () => Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
-  const persist = () => {
-    const v = values();
-    if (Object.values(v).some(Boolean)) store.set(key, v);
-    else store.del(key);
-  };
+  for (const id of ["title", "notes", "url", "tags", "project", "area"]) f[id] = document.getElementById(id);
+  for (const id of ["title", "notes", "url", "tags"]) f[id].value = d[id] || "";
+  const values = () => ({ ...d, ...Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])), attachments: [...kept] });
+  const persist = () => opts.saveDraft(values());
   Object.values(f).forEach((el) => el.addEventListener(el.tagName === "SELECT" ? "change" : "input", persist));
 
   const fileList = document.getElementById("file-list");
   const drawFiles = () => {
-    fileList.innerHTML = pendingFiles
-      .map(
-        (pf, i) =>
-          `<li><span>${esc(pf.file.name)}</span><small>${Math.max(1, Math.round(pf.file.size / 1024))} KB${pf.savedName ? " · uploaded" : ""}</small>` +
-          `<button type="button" class="icon" data-i="${i}" aria-label="Remove ${esc(pf.file.name)}">✕</button></li>`,
-      )
-      .join("");
+    const keptHtml = kept.map(
+      (name, i) =>
+        `<li class="kept">${isImageName(name) ? `<img data-vault-src="${esc(name)}" alt="">` : "📎"}<span>${esc(name)}</span><small>in note</small>` +
+        `<button type="button" class="icon" data-kept="${i}" aria-label="Remove ${esc(name)} from note">✕</button></li>`,
+    );
+    const newHtml = formFiles.files.map(
+      (pf, i) =>
+        `<li>${pf.file.type.startsWith("image/") ? `<img data-local="${i}" alt="">` : "📎"}<span>${esc(pf.file.name)}</span>` +
+        `<small>${Math.max(1, Math.round(pf.file.size / 1024))} KB${pf.savedName ? " · uploaded" : " · new"}</small>` +
+        `<button type="button" class="icon" data-new="${i}" aria-label="Remove ${esc(pf.file.name)}">✕</button></li>`,
+    );
+    fileList.innerHTML = [...keptHtml, ...newHtml].join("");
+    fileList.querySelectorAll("img[data-local]").forEach((img) => {
+      img.src = URL.createObjectURL(formFiles.files[+img.dataset.local].file);
+    });
+    fileList.querySelectorAll("img[data-vault-src]").forEach(async (img) => {
+      try {
+        img.src = await vaultBlobUrl(img.dataset.vaultSrc);
+      } catch {
+        img.remove();
+      }
+    });
   };
   fileList.addEventListener("click", (ev) => {
-    const i = ev.target.closest("button")?.dataset.i;
-    if (i != null) {
-      pendingFiles.splice(+i, 1);
-      drawFiles();
-    }
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.kept != null) {
+      kept.splice(+b.dataset.kept, 1);
+      persist();
+      toast("Removed from the note. The file stays in Attachments.");
+    } else if (b.dataset.new != null) formFiles.files.splice(+b.dataset.new, 1);
+    drawFiles();
   });
   for (const id of ["camera", "picker"]) {
     document.getElementById(id).addEventListener("change", (ev) => {
-      for (const file of ev.target.files) pendingFiles.push({ file });
+      for (const file of ev.target.files) formFiles.files.push({ file });
       ev.target.value = "";
       drawFiles();
     });
@@ -485,47 +501,100 @@ function viewNew() {
   // Refresh the Project / Area lists in the background, keeping any selection.
   fetchPara()
     .then((p) => {
-      const pv = f.project.value || d.project;
-      const av = f.area.value || d.area;
+      const pv = f.project.value;
+      const av = f.area.value;
       f.project.innerHTML = options(p.projects, pv);
       f.area.innerHTML = options(p.areas, av);
     })
     .catch(() => {});
 
-  document.getElementById("paste").onclick = async () => {
-    try {
-      const text = (await navigator.clipboard.readText()).trim();
-      if (!text) return toast("Clipboard is empty.");
-      if (isHttpUrl(text) && !f.url.value.trim()) f.url.value = text;
-      else f.notes.value = f.notes.value ? `${f.notes.value}\n${text}` : text;
-      persist();
-      toast("Filled from clipboard");
-    } catch {
-      toast("Couldn't read the clipboard. Long-press a field and paste instead.");
-    }
-  };
+  const paste = document.getElementById("paste");
+  if (paste)
+    paste.onclick = async () => {
+      try {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (!text) return toast("Clipboard is empty.");
+        if (isHttpUrl(text) && !f.url.value.trim()) f.url.value = text;
+        else f.notes.value = f.notes.value ? `${f.notes.value}\n${text}` : text;
+        persist();
+        toast("Filled from clipboard");
+      } catch {
+        toast("Couldn't read the clipboard. Long-press a field and paste instead.");
+      }
+    };
 
-  if (!d.title && !d.notes && !d.url) f.notes.focus();
+  document.getElementById("discard")?.addEventListener("click", () => {
+    opts.clearDraft();
+    formFiles = { key: null, files: [], now: null };
+    opts.onDiscard?.();
+  });
+
+  if (opts.autofocus) f.notes.focus();
 
   document.getElementById("form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const v = values();
-    if (!v.title.trim() && !v.notes.trim() && !v.url.trim() && !pendingFiles.length) {
+    if (!v.title.trim() && !v.notes.trim() && !v.url.trim() && !kept.length && !formFiles.files.length) {
       return toast("Nothing to capture. Add a title, notes, URL or file.");
     }
     persist();
     const btn = document.getElementById("save");
     btn.disabled = true;
-    captureNow ||= new Date();
-    const now = captureNow;
+    formFiles.now ||= new Date();
+    const now = formFiles.now;
     try {
-      for (const [i, pf] of pendingFiles.entries()) {
-        btn.textContent = `Uploading ${i + 1}/${pendingFiles.length}…`;
+      for (const [i, pf] of formFiles.files.entries()) {
+        btn.textContent = `Uploading ${i + 1}/${formFiles.files.length}…`;
         await uploadAttachment(pf, now);
         drawFiles();
       }
       btn.textContent = "Saving…";
-      const attachments = pendingFiles.map((pf) => ({ name: pf.savedName, originalFilename: pf.file.name }));
+      const attachments = [
+        ...kept.map((name) => ({ name, originalFilename: name })),
+        ...formFiles.files.map((pf) => ({ name: pf.savedName, originalFilename: pf.file.name })),
+      ];
+      await opts.onSubmit(v, attachments, now, formFiles.files.length);
+      opts.clearDraft();
+      formFiles = { key: null, files: [], now: null };
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = opts.submitLabel;
+      const changed = e.status === 409 || (e.status === 422 && /sha/i.test(e.message));
+      toast(
+        changed
+          ? "This note changed somewhere else since you opened it. Your changes are kept as a draft: copy them, tap Discard, and reapply."
+          : `${e.message} Your changes are kept on this phone. Try again.`,
+        "error",
+      );
+    }
+  });
+}
+
+function skippedNote(tags) {
+  const skipped = skippedTags(tags);
+  return skipped.length ? ` Skipped tag${skipped.length > 1 ? "s" : ""} ${skipped.join(", ")}: tags need a letter.` : "";
+}
+
+function loadNewDraft() {
+  const d = store.get("draft:new", {});
+  return { ...EMPTY_FIELDS, ...d, notes: d.notes ?? d.body ?? "", attachments: [] };
+}
+
+function viewNew() {
+  setHeader("New", { back: true, actions: `<button class="btn small" id="paste" type="button">Paste</button>` });
+  const d = loadNewDraft();
+  mountCaptureForm({
+    key: "new",
+    fields: d,
+    submitLabel: "Capture to inbox",
+    autofocus: !d.title && !d.notes && !d.url,
+    saveDraft: (v) => {
+      const { attachments, ...rest } = v;
+      if (Object.values(rest).some(Boolean)) store.set("draft:new", rest);
+      else store.del("draft:new");
+    },
+    clearDraft: () => store.del("draft:new"),
+    onSubmit: async (v, attachments, now, uploaded) => {
       const { title, content } = buildCapture({ ...v, attachments, now });
       const existing = new Set(store.get("notes", []).map((n) => n.name));
       let saved;
@@ -540,23 +609,68 @@ function viewNew() {
         }
       }
       if (!saved) throw new ApiError(0, "Couldn't find a free filename.");
-      store.del(key);
-      pendingFiles = [];
-      captureNow = null;
-      const skipped = skippedTags(v.tags);
-      const extra = attachments.length ? ` (+${attachments.length} attachment${attachments.length === 1 ? "" : "s"})` : "";
-      toast(
-        skipped.length
-          ? `Captured${extra} ✓ Skipped tag${skipped.length > 1 ? "s" : ""} ${skipped.join(", ")}: tags need a letter.`
-          : `Captured: ${title}${extra}`,
-        "ok",
-      );
+      const extra = uploaded ? ` (+${uploaded} attachment${uploaded === 1 ? "" : "s"})` : "";
+      toast(`Captured: ${title}${extra}${skippedNote(v.tags)}`, "ok");
       go("#/", { replace: true });
-    } catch (e) {
-      btn.disabled = false;
-      btn.textContent = "Capture to inbox";
-      toast(`${e.message} Your note is kept on this phone. Try again.`, "error");
+    },
+  });
+}
+
+async function viewEdit(name) {
+  setHeader("Edit", { back: true, actions: `<button class="btn small" id="paste" type="button">Paste</button>` });
+  const key = `draft:${name}`;
+  let draft = store.get(key);
+  if (draft && !draft.fields) {
+    // Drafts from older versions stored the raw body.
+    draft = draft.body != null ? { sha: draft.sha, fields: parseCapture((draft.frontmatter || "") + draft.body) } : null;
+  }
+  let note = store.get("notes", []).find((n) => n.name === name);
+  let notice = "";
+  app.innerHTML = `<p class="status">Loading…</p>`;
+  try {
+    note = await fetchNote(name);
+  } catch (e) {
+    if (!note) {
+      app.innerHTML = `<p class="status error">${esc(e.message)}</p>`;
+      return;
     }
+    notice = `${e.message} You can keep editing. It'll stay saved on this phone until you're back online.`;
+  }
+  const parsed = parseCapture(note.text);
+  const sha = draft ? draft.sha : note.sha;
+  if (draft && !notice) {
+    notice =
+      draft.sha !== note.sha
+        ? "Restored your unsaved changes, but this note has changed on GitHub since. Saving will tell you if it clashes."
+        : "Restored your unsaved changes.";
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const fieldsOf = (v) => ({ title: v.title, notes: v.notes, url: v.url, tags: v.tags, project: v.project, area: v.area, attachments: v.attachments });
+
+  mountCaptureForm({
+    key: name,
+    fields: draft ? { ...parsed, ...draft.fields } : parsed,
+    submitLabel: "Save",
+    tallNotes: parsed.notes.split("\n").length > 8,
+    notice,
+    discardLabel: draft ? "Discard changes" : "",
+    onDiscard: () => go(`#/note/${enc(name)}`, { replace: true }),
+    saveDraft: (v) => {
+      if (same(fieldsOf(v), fieldsOf(parsed)) && !formFiles.files.length) store.del(key);
+      else store.set(key, { sha, fields: fieldsOf(v) });
+    },
+    clearDraft: () => store.del(key),
+    onSubmit: async (v, attachments, now, uploaded) => {
+      if (same(fieldsOf(v), fieldsOf(parsed)) && !uploaded && sha === note.sha) {
+        go(`#/note/${enc(name)}`, { replace: true });
+        return;
+      }
+      const label = v.url.trim() === parsed.url.trim() ? parsed.label : "";
+      const text = applyCapture(note.text, { ...v, hadHeading: parsed.hadHeading, label, attachments }, localDate(now));
+      await putNote(name, text, { sha, message: `inbox: edit ${name} (phone)` });
+      toast(`Saved ✓${skippedNote(v.tags)}`, "ok");
+      go(`#/note/${enc(name)}`, { replace: true });
+    },
   });
 }
 
