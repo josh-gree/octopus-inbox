@@ -104,6 +104,8 @@ test("titles and previews for the list", () => {
   assert.equal(noteTitle("no heading", "2026-12-01-1454-Some-File.md"), "Some File");
   assert.equal(preview(text), "One line.");
   assert.equal(preview('---\nsummary: ""\n---\n# H\n\nFirst para'), "First para");
+  assert.equal(preview("# H\n\n**Source:** [x](https://x.dev)\n\nWorth **sharing** with [[Chris-Williams|Chris]]"), "Worth sharing with Chris");
+  assert.equal(preview("# H\n\n- [ ] How often do we [ship](https://x.dev)?"), "How often do we ship?");
 });
 
 test("base64 handles UTF-8", () => {

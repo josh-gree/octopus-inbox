@@ -86,8 +86,8 @@ main { max-width: 680px; margin: 0 auto; padding: 0 16px 24px; }
 .page-head { display: flex; align-items: baseline; gap: 10px; margin: 4px 4px 18px; }
 .page-head h1 {
   margin: 0;
-  font-size: 46px; line-height: 1; font-weight: 800; letter-spacing: -0.035em;
-  font-variation-settings: "opsz" 96, "wdth" 82;
+  font-size: 46px; line-height: 1; font-weight: 800; letter-spacing: -0.015em;
+  font-variation-settings: "opsz" 96, "wdth" 92;
 }
 .page-head .count { font-size: 22px; font-weight: 600; color: var(--coral); font-variant-numeric: tabular-nums; }
 
@@ -130,7 +130,7 @@ main { max-width: 680px; margin: 0 auto; padding: 0 16px 24px; }
 .chip.strong, .slip .chip { background: var(--coral-wash); color: var(--coral); }
 
 .empty { margin: 48px 8px; }
-.empty-title { margin: 0; font-size: 28px; font-weight: 750; letter-spacing: -0.02em; font-variation-settings: "opsz" 60, "wdth" 85; }
+.empty-title { margin: 0; font-size: 28px; font-weight: 750; letter-spacing: -0.01em; font-variation-settings: "opsz" 60, "wdth" 92; }
 .empty p { color: var(--slate); margin: 4px 0 0; }
 
 /* The one bold thing: a capture bar that's always under your thumb. */
@@ -164,8 +164,8 @@ main { max-width: 680px; margin: 0 auto; padding: 0 16px 24px; }
 .note-date { margin: 0 0 6px; font-size: 14px; color: var(--slate); }
 .note-head h1 {
   margin: 0;
-  font-size: 34px; line-height: 1.08; font-weight: 800; letter-spacing: -0.03em;
-  font-variation-settings: "opsz" 72, "wdth" 85;
+  font-size: 34px; line-height: 1.08; font-weight: 800; letter-spacing: -0.012em;
+  font-variation-settings: "opsz" 72, "wdth" 92;
   overflow-wrap: anywhere;
 }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
@@ -211,8 +211,8 @@ main { max-width: 680px; margin: 0 auto; padding: 0 16px 24px; }
   width: 100%; border: 0; background: transparent; padding: 0 4px; resize: none;
 }
 .compose-title {
-  font-size: 30px; line-height: 1.12; font-weight: 800; letter-spacing: -0.028em;
-  font-variation-settings: "opsz" 72, "wdth" 85;
+  font-size: 30px; line-height: 1.12; font-weight: 800; letter-spacing: -0.012em;
+  font-variation-settings: "opsz" 72, "wdth" 92;
   margin-top: 6px;
 }
 .compose-notes { font-size: 18px; line-height: 1.55; min-height: 28dvh; overflow: hidden; }

@@ -356,6 +356,17 @@ export function filenameDate(filename) {
   return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
 }
 
+/** Strip inline Markdown for one-line previews. */
+export function plainText(s) {
+  return s
+    .replace(/^\s*(?:[-*+]\s+)?(?:\[[ xX]\]\s+)?(?:\d+[.)]\s+)?/, "")
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/(\*\*|__|\*|_|`)(.+?)\1/g, "$2")
+    .trim();
+}
+
 export function preview(text, max = 140) {
   const { frontmatter, body } = splitFrontmatter(text || "");
   const summary = fmField(frontmatter, "summary");
@@ -363,8 +374,8 @@ export function preview(text, max = 140) {
   const line = body
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .find((l) => l && !l.startsWith("#"));
-  return (line || "").slice(0, max);
+    .find((l) => l && !/^(#|\*\*Source:\*\*|!\[|>|```|---)/.test(l));
+  return plainText(line || "").slice(0, max);
 }
 
 // UTF-8 safe base64 for the GitHub contents API.

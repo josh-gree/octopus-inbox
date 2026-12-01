@@ -25,7 +25,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.6.1";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -187,7 +187,7 @@ function vaultBlobUrl(name) {
       } catch {
         throw new ApiError(0, "offline");
       }
-      if (!res.ok) throw new ApiError(res.status, res.status === 404 ? "not found" : res.statusText);
+      if (!res.ok) throw new ApiError(res.status, { 401: "token rejected", 403: "no access", 404: "not found" }[res.status] || `error ${res.status}`);
       const type = MIME[parseFilename(name).ext.toLowerCase()] || "application/octet-stream";
       return URL.createObjectURL(new Blob([await res.arrayBuffer()], { type }));
     })();
@@ -203,16 +203,16 @@ function hydrateEmbeds(root) {
     b.type = "button";
     b.className = "attachment";
     b.dataset.vaultFile = name;
-    b.innerHTML = `${ICON.image}<span>${esc(name)}${why ? ` (${esc(why)})` : ""}</span>`;
+    b.innerHTML = `${ICON.image}<span>${esc(name)}${why ? ` · ${esc(why)}` : ""}</span>`;
     return b;
   };
   root.querySelectorAll("img[data-vault-src]").forEach(async (img) => {
     const name = img.dataset.vaultSrc;
-    img.onerror = () => img.replaceWith(openButton(name, "can't preview, tap to open"));
+    img.onerror = () => img.replaceWith(openButton(name, "can't preview here, tap to open"));
     try {
       img.src = await vaultBlobUrl(name);
     } catch (e) {
-      img.replaceWith(openButton(name, `couldn't load: ${e.message}`));
+      img.replaceWith(openButton(name, `couldn't load, ${e.message}`));
     }
   });
   root.addEventListener("click", async (ev) => {
