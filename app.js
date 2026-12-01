@@ -1,8 +1,14 @@
 import {
-  buildNote,
+  ATTACHMENTS_DIR,
+  attachmentFilename,
+  buildCapture,
+  bytesToBase64,
   candidateFilename,
+  captureTitle,
+  isHttpUrl,
+  paraEntities,
+  parseShare,
   decodeBase64,
-  deriveTitle,
   encodeBase64,
   escapeHtml,
   filenameDate,
@@ -15,7 +21,7 @@ import {
   touchUpdated,
 } from "./lib.js";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -96,11 +102,12 @@ async function gh(path, { method = "GET", body } = {}) {
 }
 
 const enc = encodeURIComponent;
-function contentsPath(name) {
+function repoContentsPath(fullPath) {
   const c = config();
-  const folder = c.folder.split("/").filter(Boolean).map(enc).join("/");
-  return `/repos/${enc(c.owner)}/${enc(c.repo)}/contents/${folder}/${enc(name)}`;
+  const p = fullPath.split("/").filter(Boolean).map(enc).join("/");
+  return `/repos/${enc(c.owner)}/${enc(c.repo)}/contents/${p}`;
 }
+const contentsPath = (name) => repoContentsPath(`${config().folder}/${name}`);
 
 async function fetchList() {
   const c = config();
@@ -193,7 +200,7 @@ async function viewList() {
           .map((k) => {
             const name = k.slice("draft:".length);
             const d = store.get(k, {});
-            const label = name === "new" ? deriveTitle(d.title, d.body) || "New note" : noteTitle(d.body || "", name);
+            const label = name === "new" ? captureTitle({ title: d.title, notes: d.notes ?? d.body ?? "", url: d.url }) : noteTitle(d.body || "", name);
             const href = name === "new" ? "#/new" : `#/edit/${enc(name)}`;
             return `<a class="item draft" href="${href}"><span class="title">${esc(label)}</span><span class="meta">Draft. Tap to finish saving.</span></a>`;
           })
@@ -362,40 +369,165 @@ async function viewEdit(name) {
   });
 }
 
+// ---------- New capture (mirrors the Raycast "Capture to Inbox" form) ----------
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+let pendingFiles = []; // [{ file, savedName? }] kept in memory while the app is open
+let captureNow = null; // fixed timestamp for a capture, reused if a save is retried
+
+async function fetchPara() {
+  const c = config();
+  const data = await gh("/graphql", {
+    method: "POST",
+    body: {
+      query: `query($o:String!,$r:String!,$p:String!,$a:String!){repository(owner:$o,name:$r){p:object(expression:$p){...T} a:object(expression:$a){...T}}}
+        fragment T on Tree{entries{name type object{... on Tree{entries{name}}}}}`,
+      variables: { o: c.owner, r: c.repo, p: `${c.branch}:10_Projects`, a: `${c.branch}:20_Areas` },
+    },
+  });
+  if (data?.errors?.length) throw new ApiError(0, data.errors[0].message);
+  const conv = (tree) =>
+    paraEntities((tree?.entries || []).map((e) => ({ name: e.name, type: e.type, children: (e.object?.entries || []).map((k) => k.name) })));
+  const para = { projects: conv(data.data.repository.p), areas: conv(data.data.repository.a) };
+  store.set("para", para);
+  return para;
+}
+
+async function uploadAttachment(pf, now) {
+  if (pf.savedName) return;
+  if (pf.file.size > MAX_FILE_BYTES) throw new ApiError(0, `${pf.file.name} is over 20 MB. Add big files from the laptop.`);
+  const b64 = bytesToBase64(new Uint8Array(await pf.file.arrayBuffer()));
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const name = attachmentFilename(now, pf.file.name, attempt);
+    try {
+      await gh(repoContentsPath(`${ATTACHMENTS_DIR}/${name}`), {
+        method: "PUT",
+        body: { message: `inbox: attach ${name} (phone)`, content: b64, branch: config().branch },
+      });
+      pf.savedName = name;
+      return;
+    } catch (e) {
+      if (e.status === 422) continue; // name taken: try the next suffix
+      throw e;
+    }
+  }
+  throw new ApiError(0, "Couldn't find a free attachment filename.");
+}
+
+const EMPTY_DRAFT = { title: "", notes: "", url: "", tags: "", project: "", area: "" };
+function loadNewDraft() {
+  const d = store.get("draft:new", {});
+  return { ...EMPTY_DRAFT, ...d, notes: d.notes ?? d.body ?? "" };
+}
+
 function viewNew() {
-  setHeader("New", { back: true });
+  setHeader("New", { back: true, actions: `<button class="btn small" id="paste" type="button">Paste</button>` });
   const key = "draft:new";
-  const d = store.get(key, { title: "", tags: "", body: "" });
-  app.innerHTML = `<form class="editor" id="form">
+  const d = loadNewDraft();
+  const para = store.get("para", { projects: [], areas: [] });
+  const options = (list, sel) =>
+    `<option value="">None (triage later)</option>` +
+    list.map((e) => `<option value="${esc(e.wikilink)}"${e.wikilink === sel ? " selected" : ""}>${esc(e.label)}</option>`).join("");
+
+  app.innerHTML = `<form class="editor capture" id="form">
       <input id="title" placeholder="Title (optional)" autocapitalize="sentences" enterkeyhint="next">
-      <textarea id="body" placeholder="What's on your mind?" spellcheck="true" autocapitalize="sentences"></textarea>
-      <input id="tags" placeholder="Tags, comma separated, e.g. idea, q4 (optional)" autocapitalize="none" autocorrect="off">
-      <div class="bar"><button class="btn primary" id="save">Save to inbox</button></div>
+      <textarea id="notes" class="short" placeholder="Quick thought, pasted snippet, meeting dump…" spellcheck="true" autocapitalize="sentences"></textarea>
+      <input id="url" type="url" inputmode="url" placeholder="URL (optional)" autocapitalize="none" autocorrect="off">
+      <div class="files">
+        <div class="row">
+          <label class="btn small"><input type="file" id="camera" accept="image/*" capture="environment" hidden>📷 Camera</label>
+          <label class="btn small"><input type="file" id="picker" multiple hidden>📎 Images / files</label>
+        </div>
+        <ul id="file-list" class="file-list"></ul>
+      </div>
+      <input id="tags" placeholder="Tags: onboarding, idea, reading" autocapitalize="none" autocorrect="off">
+      <label class="select">Project<select id="project">${options(para.projects, d.project)}</select></label>
+      <label class="select">Area<select id="area">${options(para.areas, d.area)}</select></label>
+      <div class="bar"><button class="btn primary" id="save">Capture to inbox</button></div>
     </form>`;
-  const f = { title: document.getElementById("title"), body: document.getElementById("body"), tags: document.getElementById("tags") };
-  f.title.value = d.title;
-  f.body.value = d.body;
-  f.tags.value = d.tags;
+
+  const f = {};
+  for (const id of Object.keys(EMPTY_DRAFT)) f[id] = document.getElementById(id);
+  for (const id of ["title", "notes", "url", "tags"]) f[id].value = d[id];
+  const values = () => Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
   const persist = () => {
-    const v = { title: f.title.value, tags: f.tags.value, body: f.body.value };
-    if (v.title || v.tags || v.body) store.set(key, v);
+    const v = values();
+    if (Object.values(v).some(Boolean)) store.set(key, v);
     else store.del(key);
   };
-  Object.values(f).forEach((el) => el.addEventListener("input", persist));
-  f.body.focus();
+  Object.values(f).forEach((el) => el.addEventListener(el.tagName === "SELECT" ? "change" : "input", persist));
+
+  const fileList = document.getElementById("file-list");
+  const drawFiles = () => {
+    fileList.innerHTML = pendingFiles
+      .map(
+        (pf, i) =>
+          `<li><span>${esc(pf.file.name)}</span><small>${Math.max(1, Math.round(pf.file.size / 1024))} KB${pf.savedName ? " · uploaded" : ""}</small>` +
+          `<button type="button" class="icon" data-i="${i}" aria-label="Remove ${esc(pf.file.name)}">✕</button></li>`,
+      )
+      .join("");
+  };
+  fileList.addEventListener("click", (ev) => {
+    const i = ev.target.closest("button")?.dataset.i;
+    if (i != null) {
+      pendingFiles.splice(+i, 1);
+      drawFiles();
+    }
+  });
+  for (const id of ["camera", "picker"]) {
+    document.getElementById(id).addEventListener("change", (ev) => {
+      for (const file of ev.target.files) pendingFiles.push({ file });
+      ev.target.value = "";
+      drawFiles();
+    });
+  }
+  drawFiles();
+
+  // Refresh the Project / Area lists in the background, keeping any selection.
+  fetchPara()
+    .then((p) => {
+      const pv = f.project.value || d.project;
+      const av = f.area.value || d.area;
+      f.project.innerHTML = options(p.projects, pv);
+      f.area.innerHTML = options(p.areas, av);
+    })
+    .catch(() => {});
+
+  document.getElementById("paste").onclick = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) return toast("Clipboard is empty.");
+      if (isHttpUrl(text) && !f.url.value.trim()) f.url.value = text;
+      else f.notes.value = f.notes.value ? `${f.notes.value}\n${text}` : text;
+      persist();
+      toast("Filled from clipboard");
+    } catch {
+      toast("Couldn't read the clipboard. Long-press a field and paste instead.");
+    }
+  };
+
+  if (!d.title && !d.notes && !d.url) f.notes.focus();
 
   document.getElementById("form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    if (!f.body.value.trim() && !f.title.value.trim()) return toast("Write something first.");
+    const v = values();
+    if (!v.title.trim() && !v.notes.trim() && !v.url.trim() && !pendingFiles.length) {
+      return toast("Nothing to capture. Add a title, notes, URL or file.");
+    }
     persist();
     const btn = document.getElementById("save");
     btn.disabled = true;
-    btn.textContent = "Saving…";
-    const now = new Date();
-    const title = deriveTitle(f.title.value, f.body.value);
-    const content = buildNote({ title: f.title.value, body: f.body.value || f.title.value, tags: f.tags.value, now });
-    const existing = new Set(store.get("notes", []).map((n) => n.name));
+    captureNow ||= new Date();
+    const now = captureNow;
     try {
+      for (const [i, pf] of pendingFiles.entries()) {
+        btn.textContent = `Uploading ${i + 1}/${pendingFiles.length}…`;
+        await uploadAttachment(pf, now);
+        drawFiles();
+      }
+      btn.textContent = "Saving…";
+      const attachments = pendingFiles.map((pf) => ({ name: pf.savedName, originalFilename: pf.file.name }));
+      const { title, content } = buildCapture({ ...v, attachments, now });
+      const existing = new Set(store.get("notes", []).map((n) => n.name));
       let saved;
       for (let attempt = 0; attempt < 20 && !saved; attempt++) {
         const name = candidateFilename(now, title, attempt);
@@ -403,22 +535,44 @@ function viewNew() {
         try {
           saved = await putNote(name, content, { message: `inbox: add ${name} (phone)` });
         } catch (e) {
-          // 422 without a sha means the file already exists: try the next suffix.
-          if (e.status === 422) continue;
+          if (e.status === 422) continue; // file already exists: try the next suffix
           throw e;
         }
       }
       if (!saved) throw new ApiError(0, "Couldn't find a free filename.");
       store.del(key);
-      const skipped = skippedTags(f.tags.value);
-      toast(skipped.length ? `Saved ✓ Skipped tag${skipped.length > 1 ? "s" : ""} ${skipped.join(", ")}: tags need a letter.` : "Saved to inbox ✓", "ok");
+      pendingFiles = [];
+      captureNow = null;
+      const skipped = skippedTags(v.tags);
+      const extra = attachments.length ? ` (+${attachments.length} attachment${attachments.length === 1 ? "" : "s"})` : "";
+      toast(
+        skipped.length
+          ? `Captured${extra} ✓ Skipped tag${skipped.length > 1 ? "s" : ""} ${skipped.join(", ")}: tags need a letter.`
+          : `Captured: ${title}${extra}`,
+        "ok",
+      );
       go("#/", { replace: true });
     } catch (e) {
       btn.disabled = false;
-      btn.textContent = "Save to inbox";
-      toast(`${e.message} Your note is kept on this phone. Try again later.`, "error");
+      btn.textContent = "Capture to inbox";
+      toast(`${e.message} Your note is kept on this phone. Try again.`, "error");
     }
   });
+}
+
+/** Android "Share to Inbox": fold shared title/text/url into the new-note draft. */
+function takeShare() {
+  const q = new URLSearchParams(location.search);
+  if (!["title", "text", "url"].some((k) => q.has(k))) return;
+  const s = parseShare({ title: q.get("title") || "", text: q.get("text") || "", url: q.get("url") || "" });
+  const d = loadNewDraft();
+  store.set("draft:new", {
+    ...d,
+    title: d.title || s.title,
+    url: d.url || s.url,
+    notes: [d.notes, s.notes].filter(Boolean).join("\n"),
+  });
+  history.replaceState(null, "", location.pathname + "#/new");
 }
 
 function viewSettings() {
@@ -477,6 +631,7 @@ document.getElementById("hdr-back").addEventListener("click", () => {
   else go("#/");
 });
 window.addEventListener("hashchange", route);
+takeShare();
 window.addEventListener("online", () => toast("Back online"));
 window.addEventListener("offline", () => toast("Offline. Drafts are kept on this phone."));
 route();

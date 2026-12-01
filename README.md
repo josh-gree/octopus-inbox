@@ -22,7 +22,12 @@ The token is kept in this app's browser storage **on the phone only**. It's neve
 ## What it does
 
 - **List** inbox notes, newest first (`_Inbox.md` index hidden), with summary or first line.
-- **New** note: written as `00_Inbox/YYYY-MM-DD-HHMM-Title-Case-Slug.md` with the same frontmatter as the vault's `scripts/capture.py` (`-1`, `-2`… if the name is taken).
+- **New** capture, matching the vault's Raycast **Capture to Inbox** form field for field: title, notes, URL, images/files (camera or picker), tags, Project and Area. Notes are byte-for-byte what Raycast writes (`node tools/parity-raycast.mjs` checks this):
+  - `00_Inbox/YYYY-MM-DD-HHMM-Title-Case-Slug.md` (`-1`, `-2`… if taken); title from the title field, else first line of notes, else the URL, else the file name.
+  - A URL adds `source:` to the frontmatter, a `**Source:**` link and the `link` tag.
+  - Files go to `90_System/Attachments/YYYY-MM-DD-HHMM-name.ext` and are embedded with `![[…]]` (images add the `image` tag). Max 20 MB each.
+  - **Paste** fills the URL or notes from the clipboard. **Share → Inbox** from any Android app (Chrome, YouTube…) opens a prefilled capture.
+  - Unlike Raycast, the phone can't fetch a page's title for a typed URL (browsers block it), but sharing from Chrome passes the page title along.
 - **View** with light Markdown rendering (tasks, wikilinks, callouts), and **edit** the body. Frontmatter is preserved and `updated:` is bumped.
 - **Drafts survive** closing the app or being offline. Unsaved work is listed at the top until it's saved.
 - **Delete** a note (with an in-app confirm). It's a normal commit, so it can be recovered from the vault's git history.
@@ -39,6 +44,7 @@ No build step. Plain ES modules.
 npm test                     # node --test (pure helpers in lib.js)
 python3 -m http.server 8000  # then open http://localhost:8000
 python3 tools/make_icons.py  # regenerate icons/
+node tools/parity-raycast.mjs   # compare with the Raycast capture (needs the vault checked out at ~/src/my-octopus-brain)
 ```
 
 Deploys via GitHub Pages from `main` (`/`). Bump `VERSION` in `app.js` and `CACHE` in `sw.js` when shipping changes. The version shows at the bottom of every screen.

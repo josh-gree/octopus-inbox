@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildNote,
+  attachmentFilename,
+  buildCapture,
+  captureTitle,
+  paraEntities,
+  parseShare,
   candidateFilename,
   decodeBase64,
-  deriveTitle,
   encodeBase64,
   filenameDate,
   fmField,
@@ -16,7 +19,6 @@ import {
   slugify,
   splitFrontmatter,
   touchUpdated,
-  uniqueFilename,
 } from "../lib.js";
 
 const now = new Date(2026, 11, 1, 14, 54);
@@ -32,14 +34,37 @@ test("slugify matches scripts/capture.py", () => {
 
 test("filenames follow the vault convention, with -1, -2 suffixes", () => {
   assert.equal(candidateFilename(now, "Phone sync test"), "2026-12-01-1454-Phone-Sync-Test.md");
-  const taken = new Set(["2026-12-01-1454-Phone-Sync-Test.md", "2026-12-01-1454-Phone-Sync-Test-1.md"]);
-  assert.equal(uniqueFilename(now, "Phone sync test", taken), "2026-12-01-1454-Phone-Sync-Test-2.md");
+  assert.equal(candidateFilename(now, "Phone sync test", 2), "2026-12-01-1454-Phone-Sync-Test-2.md");
   assert.equal(filenameDate("2026-12-01-1454-X.md").getTime(), now.getTime());
 });
 
-test("title falls back to the first line of the body", () => {
-  assert.equal(deriveTitle("", "Buy milk\nand eggs"), "Buy milk");
-  assert.equal(deriveTitle("  Real title ", "body"), "Real title");
+test("title rules match Raycast", () => {
+  assert.equal(captureTitle({ notes: "## Buy milk\nand eggs" }), "Buy milk");
+  assert.equal(captureTitle({ title: "  Real title ", notes: "body" }), "Real title");
+  assert.equal(captureTitle({ url: "https://www.example.com/blog/my-post.html" }), "example.com - my post");
+  assert.equal(captureTitle({ attachments: [{ name: "x.jpg", originalFilename: "IMG_2041.JPG" }] }), "IMG 2041");
+  assert.equal(captureTitle({}), "Quick Capture");
+});
+
+test("attachment names", () => {
+  assert.equal(attachmentFilename(now, "My Photo (1).JPG"), "2026-12-01-1454-My-Photo-1.jpg");
+  assert.equal(attachmentFilename(now, "noext", 2), "2026-12-01-1454-noext-2.bin");
+});
+
+test("share data and project pickers", () => {
+  assert.deepEqual(parseShare({ title: "Page", text: "Look https://x.dev/a" }), { title: "Page", url: "https://x.dev/a", notes: "Look" });
+  assert.deepEqual(parseShare({ url: "https://x.dev", text: "https://x.dev" }), { title: "", url: "https://x.dev", notes: "" });
+  assert.deepEqual(
+    paraEntities([
+      { name: "Phone-Inbox", type: "tree", children: ["Phone-Inbox.md"] },
+      { name: "Glossary", type: "tree", children: ["_Glossary.md"] },
+      { name: "_Projects.md", type: "blob" },
+    ]),
+    [
+      { label: "Glossary", wikilink: "_Glossary" },
+      { label: "Phone Inbox", wikilink: "Phone-Inbox" },
+    ],
+  );
 });
 
 test("tags are normalised like capture.py", () => {
@@ -48,17 +73,18 @@ test("tags are normalised like capture.py", () => {
   assert.deepEqual(skippedTags("one, 3, 67, q4"), ["3", "67"]);
 });
 
-test("buildNote produces capture.py-shaped markdown", () => {
-  const text = buildNote({ title: "", body: "  Ring the bank\nabout the card ", tags: "admin", now });
+test("buildCapture writes Raycast-shaped notes (full parity: tools/parity-raycast.mjs)", () => {
+  const { title, content } = buildCapture({ notes: "  Ring the bank\nabout the card ", tags: "admin, 3", url: "https://x.dev", project: "Phone-Inbox", now });
+  assert.equal(title, "Ring the bank");
   assert.equal(
-    text,
-    "---\ntype: inbox\nstatus: inbox\ncreated: 2026-12-01\nupdated: 2026-12-01\npara: inbox\ntags: [inbox, admin]\n" +
-      'summary: ""\nai_processed: false\n---\n\n# Ring the bank\n\nRing the bank\nabout the card\n',
+    content,
+    '---\ntype: inbox\nstatus: inbox\ncreated: 2026-12-01\nupdated: 2026-12-01\npara: inbox\nproject: "[[Phone-Inbox]]"\nsource: "https://x.dev"\n' +
+      'tags: [inbox, admin, link]\nsummary: ""\nai_processed: false\n---\n\n# Ring the bank\n\n**Source:** [https://x.dev](https://x.dev)\n\nRing the bank\nabout the card\n',
   );
 });
 
 test("frontmatter round-trips and `updated` is bumped", () => {
-  const text = buildNote({ title: "T", body: "b", tags: "", now });
+  const { content: text } = buildCapture({ title: "T", notes: "b", now });
   const { frontmatter, body } = splitFrontmatter(text);
   assert.equal(frontmatter + body, text);
   assert.equal(body, "\n# T\n\nb\n");

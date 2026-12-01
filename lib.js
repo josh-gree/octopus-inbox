@@ -17,33 +17,79 @@ export function slugify(text, maxLen = 48) {
 export const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const stamp = (d) => `${localDate(d)}-${pad(d.getHours())}${pad(d.getMinutes())}`;
 
-export function deriveTitle(title, body) {
-  const t = (title || "").trim();
-  if (t) return t;
-  const first = String(body || "").trim().split(/\r?\n/)[0] || "";
-  return first.slice(0, 60).trim() || "Note";
+// ---------- Capture: mirrors raycast/src/lib/vault.ts `saveInboxCapture` ----------
+
+export const ATTACHMENTS_DIR = "90_System/Attachments";
+
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".svg", ".bmp", ".tiff", ".tif", ".avif"]);
+const EMBEDDABLE_EXTENSIONS = new Set([...IMAGE_EXTENSIONS, ".pdf", ".mp3", ".wav", ".m4a", ".ogg", ".mp4", ".mov", ".webm"]);
+
+/** Split "photo.final.JPG" into { name: "photo.final", ext: ".JPG" } like Node's path.parse. */
+export function parseFilename(filename) {
+  const base = String(filename).split(/[\\/]/).pop() || "";
+  const i = base.lastIndexOf(".");
+  if (i <= 0) return { name: base, ext: "" };
+  return { name: base.slice(0, i), ext: base.slice(i) };
 }
 
-/** `YYYY-MM-DD-HHMM-Slug.md`, then `-1`, `-2`, ... if taken (like capture.py). */
-export function candidateFilename(now, title, attempt = 0) {
-  const base = `${stamp(now)}-${slugify(title)}`;
-  return attempt === 0 ? `${base}.md` : `${base}-${attempt}.md`;
-}
+export const isImageName = (n) => IMAGE_EXTENSIONS.has(parseFilename(n).ext.toLowerCase());
+export const isEmbeddableName = (n) => EMBEDDABLE_EXTENSIONS.has(parseFilename(n).ext.toLowerCase());
 
-export function uniqueFilename(now, title, existing) {
-  for (let i = 0; ; i++) {
-    const name = candidateFilename(now, title, i);
-    if (!existing.has(name)) return name;
+export function isHttpUrl(value) {
+  const trimmed = String(value || "").trim();
+  if (!/^https?:\/\/\S+$/i.test(trimmed)) return false;
+  try {
+    const p = new URL(trimmed);
+    return p.protocol === "http:" || p.protocol === "https:";
+  } catch {
+    return false;
   }
 }
 
-const cleanTag = (part) => part.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+export function isDirectImageUrl(url) {
+  try {
+    return isImageName(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeAttachmentBaseName(name, maxLen = 48) {
+  const cleaned = String(name).trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  return (cleaned || "attachment").slice(0, maxLen).replace(/-+$/g, "") || "attachment";
+}
+
+/** `YYYY-MM-DD-HHMM-base.ext`, then `-1`, `-2`... (copyAttachmentToVault). */
+export function attachmentFilename(now, originalFilename, attempt = 0) {
+  const { name, ext } = parseFilename(originalFilename);
+  const base = `${stamp(now)}-${sanitizeAttachmentBaseName(name)}`;
+  const e = ext.toLowerCase() || ".bin";
+  return attempt === 0 ? `${base}${e}` : `${base}-${attempt}${e}`;
+}
+
+export function deriveUrlFallbackTitle(url) {
+  try {
+    const p = new URL(url);
+    const host = p.hostname.replace(/^www\./, "");
+    const segments = p.pathname.split("/").filter(Boolean);
+    if (segments.length > 0) {
+      const last = decodeURIComponent(segments[segments.length - 1]).replace(/\.[a-z0-9]+$/i, "");
+      if (last && last.length > 2) return `${host} - ${last.replace(/[-_]+/g, " ")}`.slice(0, 80);
+    }
+    return host;
+  } catch {
+    return "Web Link";
+  }
+}
+
+const cleanTag = (part) =>
+  part.trim().toLowerCase().replace(/^#/, "").replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/^-+|-+$/g, "");
 // Obsidian tags need at least one letter; "3" or "67" would also be YAML numbers.
 const validTag = (t) => /[a-z]/.test(t);
 
-export function normalizeTags(raw) {
+export function normalizeTags(raw, extraTags = []) {
   const tags = ["inbox"];
-  for (const part of String(raw || "").split(",")) {
+  for (const part of [...String(raw || "").split(","), ...extraTags]) {
     const t = cleanTag(part);
     if (validTag(t) && !tags.includes(t)) tags.push(t);
   }
@@ -58,24 +104,99 @@ export function skippedTags(raw) {
     .filter((p) => p && !validTag(cleanTag(p)));
 }
 
-/** Note content identical in shape to scripts/capture.py output. */
-export function buildNote({ title, body, tags, now }) {
+const yamlEscape = (v) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ");
+
+/** Title rules from the Raycast capture: given title > notes > URL > attachments > "Quick Capture". */
+export function captureTitle({ title = "", notes = "", url = "", attachments = [] }) {
+  const t = title.trim();
+  if (t) return t;
+  const n = notes.trim();
+  if (n) {
+    const first = n.split(/\r?\n/)[0].replace(/^#+\s*/, "").slice(0, 72).trim();
+    if (first) return first;
+  }
+  if (url.trim()) return deriveUrlFallbackTitle(url.trim());
+  if (attachments.length === 1) {
+    const orig = parseFilename(attachments[0].originalFilename).name.replace(/[-_]+/g, " ").trim();
+    return orig || (isImageName(attachments[0].name) ? "Image Capture" : "File Capture");
+  }
+  if (attachments.length > 1) {
+    const allImages = attachments.every((a) => isImageName(a.name));
+    return allImages ? `Images Capture (${attachments.length})` : `Files Capture (${attachments.length})`;
+  }
+  return "Quick Capture";
+}
+
+/**
+ * Build an inbox note exactly as the Raycast "Capture to Inbox" command does.
+ * attachments: [{ name: saved vault filename, originalFilename }]
+ */
+export function buildCapture({ title = "", notes = "", url = "", attachments = [], tags = "", project = "", area = "", now }) {
   const today = localDate(now);
-  const text = String(body || "").trim();
-  return (
-    "---\n" +
-    "type: inbox\n" +
-    "status: inbox\n" +
-    `created: ${today}\n` +
-    `updated: ${today}\n` +
-    "para: inbox\n" +
-    `tags: [${normalizeTags(tags).join(", ")}]\n` +
-    'summary: ""\n' +
-    "ai_processed: false\n" +
-    "---\n\n" +
-    `# ${deriveTitle(title, text)}\n\n` +
-    `${text}\n`
-  );
+  const trimmedUrl = url.trim();
+  const trimmedNotes = notes.trim();
+  const finalTitle = captureTitle({ title, notes, url, attachments });
+
+  const extra = [];
+  if (trimmedUrl) extra.push("link");
+  if (attachments.some((a) => isImageName(a.name)) || (trimmedUrl && isDirectImageUrl(trimmedUrl))) extra.push("image");
+
+  const fm = ["---", "type: inbox", "status: inbox", `created: ${today}`, `updated: ${today}`, "para: inbox"];
+  if (project.trim()) fm.push(`project: "[[${project.trim()}]]"`);
+  if (area.trim()) fm.push(`area: "[[${area.trim()}]]"`);
+  if (trimmedUrl) fm.push(`source: "${yamlEscape(trimmedUrl)}"`);
+  fm.push(`tags: [${normalizeTags(tags, extra).join(", ")}]`, 'summary: ""', "ai_processed: false", "---");
+
+  const body = [`# ${finalTitle}`];
+  if (trimmedUrl) {
+    const label = title.trim() || trimmedUrl;
+    body.push(`**Source:** [${label}](${trimmedUrl})`);
+    if (isDirectImageUrl(trimmedUrl) && !attachments.some((a) => isImageName(a.name))) body.push(`![${label}](${trimmedUrl})`);
+  }
+  if (trimmedNotes) body.push(trimmedNotes);
+  if (attachments.length) {
+    const lines = attachments.map((a) => (isEmbeddableName(a.name) ? `![[${a.name}]]` : `- [[${a.name}]]`));
+    body.push(trimmedNotes || trimmedUrl ? `## Attachments\n\n${lines.join("\n\n")}` : lines.join("\n\n"));
+  }
+
+  return { title: finalTitle, content: `${fm.join("\n")}\n\n${body.join("\n\n")}\n` };
+}
+
+/** `YYYY-MM-DD-HHMM-Slug.md`, then `-1`, `-2`... */
+export function candidateFilename(now, title, attempt = 0) {
+  const base = `${stamp(now)}-${slugify(title)}`;
+  return attempt === 0 ? `${base}.md` : `${base}-${attempt}.md`;
+}
+
+/**
+ * Project/Area picker entries from a folder's subfolders (listParaEntities):
+ * entries: [{ name, type, children: [names] }]
+ */
+export function paraEntities(entries) {
+  return entries
+    .filter((e) => e.type === "tree" && !e.name.startsWith("."))
+    .map((e) => {
+      const kids = new Set(e.children || []);
+      const wikilink = kids.has(`${e.name}.md`) ? e.name : kids.has(`_${e.name}.md`) ? `_${e.name}` : e.name;
+      return { label: e.name.replace(/-/g, " "), wikilink };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** Android "Share to" data: the URL often arrives inside `text`. */
+export function parseShare({ title = "", text = "", url = "" }) {
+  let u = url.trim();
+  let t = text.trim();
+  if (!u) {
+    const m = /https?:\/\/\S+/.exec(t);
+    if (m) {
+      u = m[0];
+      t = t.replace(m[0], "").trim();
+    }
+  } else if (t === u) {
+    t = "";
+  }
+  return { title: title.trim(), url: u, notes: t };
 }
 
 const FM_RE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
@@ -126,7 +247,10 @@ export function preview(text, max = 140) {
 
 // UTF-8 safe base64 for the GitHub contents API.
 export function encodeBase64(text) {
-  const bytes = new TextEncoder().encode(text);
+  return bytesToBase64(new TextEncoder().encode(text));
+}
+
+export function bytesToBase64(bytes) {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
