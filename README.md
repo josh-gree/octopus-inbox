@@ -41,4 +41,4 @@ python3 -m http.server 8000  # then open http://localhost:8000
 python3 tools/make_icons.py  # regenerate icons/
 ```
 
-Deploys via GitHub Pages from `main` (`/`). Bump `CACHE` in `sw.js` and `OI_VERSION` in `index.html` when shipping changes.
+Deploys via GitHub Pages from `main` (`/`). Bump `VERSION` in `app.js` and `CACHE` in `sw.js` when shipping changes. The version shows at the bottom of every screen.

@@ -15,7 +15,10 @@ import {
   touchUpdated,
 } from "./lib.js";
 
+export const VERSION = "0.3.0";
+
 const app = document.getElementById("app");
+document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
 const toastEl = document.getElementById("toast");
 const esc = escapeHtml;
 
@@ -223,7 +226,16 @@ async function viewList() {
 }
 
 async function viewNote(name) {
-  setHeader("", { back: true, actions: `<a class="btn small" href="#/edit/${enc(name)}">Edit</a>` });
+  setHeader("", {
+    back: true,
+    actions: `<button class="icon" id="hdr-del" aria-label="Delete note">🗑</button><a class="btn small" href="#/edit/${enc(name)}">Edit</a>`,
+  });
+  document.getElementById("hdr-del").onclick = () => {
+    const del = document.getElementById("del");
+    if (!del) return toast("Still loading…");
+    del.click();
+    document.getElementById("confirm").scrollIntoView({ behavior: "smooth", block: "center" });
+  };
   const draw = (note, status = "") => {
     const { frontmatter, body } = splitFrontmatter(note.text);
     document.getElementById("hdr-title").textContent = noteTitle(note.text, name);
@@ -425,7 +437,7 @@ function viewSettings() {
       <p class="status" id="result"></p>
       <p class="hint">Version <span id="ver"></span></p>
     </form>`;
-  document.getElementById("ver").textContent = window.OI_VERSION || "";
+  document.getElementById("ver").textContent = VERSION;
   document.getElementById("form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const next = {};
@@ -469,4 +481,20 @@ window.addEventListener("online", () => toast("Back online"));
 window.addEventListener("offline", () => toast("Offline. Drafts are kept on this phone."));
 route();
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController && !reloaded) {
+      reloaded = true;
+      location.reload();
+    }
+  });
+  navigator.serviceWorker
+    .register("./sw.js", { updateViaCache: "none" })
+    .then((reg) => {
+      reg.update();
+      document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && reg.update());
+    })
+    .catch(() => {});
+}

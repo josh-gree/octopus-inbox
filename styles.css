@@ -52,7 +52,7 @@ a { color: var(--accent); }
 }
 .icon:active { background: var(--line); }
 
-main { max-width: 760px; margin: 0 auto; padding: 12px 16px 120px; }
+main { max-width: 760px; margin: 0 auto; padding: 12px 16px 100px; }
 
 .list, .drafts { display: grid; gap: 10px; }
 .drafts { margin-bottom: 18px; }
@@ -127,6 +127,7 @@ textarea { min-height: 52dvh; resize: vertical; line-height: 1.5; }
 .fm { margin-top: 24px; color: var(--muted); font-size: 14px; }
 .fm pre { white-space: pre-wrap; font-size: 13px; }
 .filename { font-size: 12px; color: var(--muted); word-break: break-all; }
+.ver { text-align: center; font-size: 12px; color: var(--muted); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); }
 .danger-zone { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
 .btn.danger { color: var(--error); border-color: var(--error); background: transparent; width: 100%; }
 .btn.danger.solid { background: var(--error); color: #fff; }
