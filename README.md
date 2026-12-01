@@ -48,7 +48,7 @@ npm test                     # node --test (pure helpers in lib.js)
 python3 -m http.server 8000  # then open http://localhost:8000
 python3 tools/make_icons.py  # regenerate icons/
 node tools/parity-raycast.mjs   # compare with the Raycast capture (needs the vault checked out at ~/src/my-octopus-brain)
-cd editor && npm install && npm run build   # rebuild vendor/editor.js (CodeMirror 6 live-preview editor)
+cd editor && npm install && npm run build   # rebuild vendor/editor.js (CodeMirror 6 editor) and vendor/wave.js (SiriWave)
 ```
 
 Deploys via GitHub Pages from `main` (`/`). Bump `VERSION` in `app.js` and `CACHE` in `sw.js` when shipping changes. The version shows at the bottom of every screen.

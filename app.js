@@ -27,7 +27,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.13.0";
+export const VERSION = "0.14.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -668,49 +668,54 @@ function stopDictation() {
   dictation = null;
 }
 
-const WAVE_CHARS = " ▁▂▃▄▅▆▇█";
-const WAVE_ROWS = 3; // 3 rows × 8 steps = 24 levels, drawn in the grid font
+let waveModule = null;
 
 /**
- * Waveform driven by the recogniser's own signals (sound detected, words arriving).
- * We deliberately don't open the mic ourselves: on Android that starves speech recognition.
+ * Smooth voice wave (SiriWave, classic style, in the accent colour), driven by the recogniser's own
+ * signals: sound detected and words arriving. We never open the mic ourselves: on Android that
+ * starves speech recognition.
  */
 function startWave(el) {
-  const cols = () => Math.max(8, Math.floor(el.clientWidth / 9));
-  let levels = new Array(cols()).fill(0);
-  let sound = false; // between soundstart and soundend
-  let burst = 0; // ms timestamp: words just arrived
-  let on = false; // listening at all
-  let raf = 0;
-  let last = 0;
-  let phase = 0;
-
-  const draw = () => {
-    const rows = [];
-    for (let r = WAVE_ROWS - 1; r >= 0; r--) rows.push(levels.map((lvl) => WAVE_CHARS[Math.max(0, Math.min(8, lvl - r * 8))]).join(""));
-    el.textContent = rows.join("\n");
-  };
-  const tick = (t) => {
-    raf = requestAnimationFrame(tick);
-    if (t - last < 60) return;
-    last = t;
-    phase += 0.6;
-    let v = 0;
-    const talking = sound || performance.now() < burst;
-    if (talking) v = 0.3 + 0.35 * Math.abs(Math.sin(phase)) + Math.random() * 0.35;
-    else if (on) v = 0.05 + 0.04 * Math.sin(phase / 2); // idle: a low ripple shows it's listening
-    const n = cols();
-    if (levels.length !== n) levels = new Array(n).fill(0);
-    levels.shift();
-    levels.push(Math.round(v * WAVE_ROWS * 8));
-    draw();
-  };
-  raf = requestAnimationFrame(tick);
+  let wave = null;
+  let on = false;
+  let sound = false;
+  let burst = 0;
+  let stopped = false;
+  const talking = () => sound || performance.now() < burst;
+  (waveModule ||= import("./vendor/wave.js"))
+    .then(({ SiriWave }) => {
+      if (stopped || !el.isConnected) return;
+      const color = getComputedStyle(document.documentElement).getPropertyValue("--hi").trim() || "#8fbf6a";
+      wave = new SiriWave({
+        container: el,
+        style: "ios",
+        width: el.clientWidth,
+        height: el.clientHeight,
+        color,
+        cover: true,
+        speed: 0.04,
+        amplitude: 0.05,
+        lerpSpeed: 0.06,
+        autostart: true,
+      });
+    })
+    .catch(() => {}); // no wave is fine: the status line still says "listening"
+  const timer = setInterval(() => {
+    if (!wave) return;
+    wave.setAmplitude(talking() ? 0.55 + Math.random() * 0.45 : on ? 0.1 : 0.02);
+    wave.setSpeed(talking() ? 0.14 : on ? 0.05 : 0.02);
+  }, 160);
   return {
     listening: (b) => (on = b),
     sound: (b) => (sound = b),
-    words: () => (burst = performance.now() + 600),
-    stop: () => cancelAnimationFrame(raf),
+    words: () => (burst = performance.now() + 700),
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+      try {
+        wave?.dispose();
+      } catch {}
+    },
   };
 }
 
@@ -724,7 +729,7 @@ function viewVoice() {
   let session = ""; // words from the current recognition session
 
   app.innerHTML = `<section class="voice">
-      <pre class="wave" id="wave" aria-hidden="true"></pre>
+      <div class="wave" id="wave" aria-hidden="true"></div>
       <p class="voice-state" id="vstate">starting…</p>
       <p class="voice-text" id="vtext"></p>
     </section>

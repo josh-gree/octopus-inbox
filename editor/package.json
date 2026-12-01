@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src.js --bundle --format=esm --minify --target=es2020 --outfile=../vendor/editor.js"
+    "build": "npm run build:editor && npm run build:wave",
+    "build:editor": "esbuild src.js --bundle --format=esm --minify --target=es2020 --outfile=../vendor/editor.js",
+    "build:wave": "esbuild wave.js --bundle --format=esm --minify --target=es2020 --outfile=../vendor/wave.js"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
@@ -13,7 +15,8 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
     "@lezer/highlight": "1.2.5",
-    "@lezer/markdown": "1.8.3"
+    "@lezer/markdown": "1.8.3",
+    "siriwave": "2.4.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

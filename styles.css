@@ -285,7 +285,8 @@ main { padding: 0 var(--gutter) var(--lh); }
 
 /* Voice capture */
 .voice { padding-top: var(--lh); }
-.wave { margin: 0; font: inherit; line-height: 16px; height: 48px; color: var(--hi); white-space: pre; overflow: hidden; } /* 3 rows × 16px = 2 grid lines */
+.wave { height: 72px; margin: 0 calc(-1 * var(--gutter)); overflow: hidden; } /* 3 grid lines, edge to edge */
+.wave canvas { display: block; width: 100% !important; height: 72px !important; }
 .voice-state { color: var(--dim); margin-top: var(--half); }
 .voice-text { margin-top: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; min-height: calc(var(--lh) * 6); }
 .voice-text .interim { color: var(--dim); }
