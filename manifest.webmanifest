@@ -39,6 +39,17 @@
           "sizes": "192x192"
         }
       ]
+    },
+    {
+      "name": "Voice note",
+      "short_name": "Voice",
+      "url": "./#/voice",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ],
   "share_target": {

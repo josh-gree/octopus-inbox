@@ -491,3 +491,17 @@ export function renderMarkdown(md) {
   flush();
   return out.join("\n");
 }
+
+/**
+ * Text to insert for a dictated phrase, given what's just before the cursor:
+ * adds a separating space and capitalises at the start of a note, line or sentence.
+ */
+export function dictationText(before, phrase) {
+  let p = String(phrase).trim().replace(/\s+/g, " ");
+  if (!p) return "";
+  const prev = String(before).replace(/[ \t]+$/, "");
+  const sentenceStart = !prev || /[\n.!?:]$/.test(prev) || /^\s*([-*+]|\d+[.)]|>|#{1,6})( \[[ xX]\])?$/.test(prev.split("\n").pop());
+  if (sentenceStart) p = p[0].toUpperCase() + p.slice(1);
+  const needsSpace = before && !/\s$/.test(before);
+  return (needsSpace ? " " : "") + p;
+}

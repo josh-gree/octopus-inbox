@@ -6,6 +6,7 @@ import {
   buildCapture,
   parseCapture,
   captureTitle,
+  dictationText,
   paraEntities,
   parseShare,
   candidateFilename,
@@ -172,4 +173,15 @@ test("edit keeps frontmatter it doesn't own, in place", () => {
   assert.ok(edited.includes('people: ["[[Chris-Williams]]"]\nproject: "[[Technical-Onboarding]]"\n---'));
   assert.ok(edited.includes("created: 2026-11-26\nupdated: 2026-12-01"));
   assert.ok(edited.endsWith("1. One\nMore.\n\n## Attachments\n\n![[p.jpg]]\n"));
+});
+
+test("dictation joins phrases naturally", () => {
+  assert.equal(dictationText("", "buy milk"), "Buy milk");
+  assert.equal(dictationText("Buy milk", "and eggs"), " and eggs");
+  assert.equal(dictationText("Buy milk.", "then call mum"), " Then call mum");
+  assert.equal(dictationText("Buy milk. ", "then call mum"), "Then call mum");
+  assert.equal(dictationText("Notes\n", "first point"), "First point");
+  assert.equal(dictationText("- ", "keep it simple"), "Keep it simple");
+  assert.equal(dictationText("- [ ] ", "make a token"), "Make a token");
+  assert.equal(dictationText("x", "   "), "");
 });

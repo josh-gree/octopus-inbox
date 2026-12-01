@@ -111,6 +111,7 @@ main { padding: 0 var(--gutter) var(--lh); }
   background: var(--bg);
   color: var(--dim);
 }
+.capture-new { flex: 1; display: flex; align-items: center; gap: 1ch; height: 48px; color: var(--dim); }
 .capture-bar .prompt { color: var(--hi); }
 .capture-bar .cursor { width: 1ch; height: var(--lh); background: var(--hi); opacity: 0.8; animation: blink 1.2s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
@@ -281,3 +282,13 @@ main { padding: 0 var(--gutter) var(--lh); }
 .md-tools button { flex: none; min-width: 4ch; height: 48px; padding: 0 1ch; color: var(--dim); cursor: pointer; }
 .md-tools button:active { color: var(--hi); }
 .bar .md-tools + .btn.quiet { margin-right: 0; }
+
+/* Voice dictation */
+.icon.mic.on { color: var(--hi); }
+.icon.mic.on::before { content: "[\25CF "; }
+.dictation {
+  position: sticky; bottom: calc(48px + env(safe-area-inset-bottom)); z-index: 5;
+  margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter);
+  background: var(--bg); color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}

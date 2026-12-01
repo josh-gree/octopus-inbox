@@ -8,6 +8,7 @@ import {
   bytesToBase64,
   candidateFilename,
   captureTitle,
+  dictationText,
   isHttpUrl,
   paraEntities,
   parseFilename,
@@ -25,7 +26,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.10.1";
+export const VERSION = "0.11.0";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -347,7 +348,7 @@ async function viewList() {
       ${error ? `<p class="banner">${esc(error)}</p>` : ""}
       ${draftHtml}
       ${notes.length ? list : error ? "" : `<div class="empty"><p>0 items. inbox zero.</p></div>`}
-      <a class="capture-bar" href="#/new"><span class="prompt">&gt;</span><span>new note</span><span class="cursor"></span></a>`;
+      <div class="capture-bar"><a class="capture-new" href="#/new"><span class="prompt">&gt;</span><span>new note</span><span class="cursor"></span></a>${SpeechRec ? `<a class="icon" href="#/voice">voice</a>` : ""}</div>`;
   };
 
   const load = async () => {
@@ -508,7 +509,9 @@ function mountCaptureForm(opts) {
         <label class="field"><span>project:</span><select id="project">${options(para.projects, d.project)}</select></label>
         <label class="field"><span>area:</span><select id="area">${options(para.areas, d.area)}</select></label>
       </div></div>
+      <p class="dictation" id="dictation" hidden></p>
       <div class="bar">
+        <button type="button" class="icon mic" id="mic" hidden>mic</button>
         <div class="md-tools" id="md-tools" hidden>
           <button type="button" data-cmd="heading" aria-label="Heading">#</button>
           <button type="button" data-cmd="bold" aria-label="Bold">**</button>
@@ -617,6 +620,7 @@ function mountCaptureForm(opts) {
 
   if (opts.autofocus) f.notes.focus();
   upgradeNotes(f, persist);
+  setupDictation(f, persist, opts.startVoice);
 
   document.getElementById("form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -657,6 +661,97 @@ function mountCaptureForm(opts) {
   });
 }
 
+// ---------- voice dictation (Chrome's built-in speech recognition: free, no key) ----------
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let dictation = null; // the running session, stopped when leaving the screen
+
+function stopDictation() {
+  dictation?.stop();
+  dictation = null;
+}
+
+function setupDictation(f, persist, autoStart) {
+  const btn = document.getElementById("mic");
+  const line = document.getElementById("dictation");
+  if (!SpeechRec || !btn) return;
+  btn.hidden = false;
+
+  const insert = (phrase) => {
+    if (f.notes.insert) f.notes.insert(phrase);
+    else {
+      const ta = f.notes;
+      const text = dictationText(ta.value.slice(0, ta.selectionStart), phrase);
+      ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end");
+    }
+    persist();
+  };
+
+  const show = (listening, interim = "") => {
+    btn.textContent = listening ? "stop" : "mic";
+    btn.classList.toggle("on", listening);
+    line.hidden = !listening;
+    line.textContent = interim || "listening…";
+  };
+
+  const start = () => {
+    stopDictation();
+    let active = true;
+    const rec = new SpeechRec();
+    rec.lang = navigator.language || "en-GB";
+    rec.interimResults = true;
+    rec.continuous = false; // one phrase per session, restarted below: avoids Android's repeated-result bug
+    rec.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) insert(r[0].transcript);
+        else interim += r[0].transcript;
+      }
+      show(true, interim.trim());
+    };
+    rec.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted") return; // keep listening
+      active = false;
+      const msg = {
+        "not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
+        "service-not-allowed": "Microphone blocked. Allow it for this site in Chrome's settings.",
+        network: "Voice needs an internet connection.",
+        "audio-capture": "No microphone found.",
+      }[e.error] || `Voice stopped: ${e.error}`;
+      toast(msg, "error");
+    };
+    rec.onend = () => {
+      if (active) {
+        try {
+          rec.start();
+        } catch {
+          setTimeout(() => active && rec.start(), 250);
+        }
+      } else show(false);
+    };
+    dictation = {
+      stop() {
+        active = false;
+        try {
+          rec.stop();
+        } catch {}
+        show(false);
+      },
+    };
+    try {
+      rec.start();
+      show(true);
+    } catch {
+      active = false;
+      toast("Tap mic to start voice.", "");
+    }
+  };
+
+  btn.addEventListener("mousedown", (e) => e.preventDefault()); // keep the editor's cursor
+  btn.addEventListener("click", () => (dictation ? stopDictation() : start()));
+  if (autoStart) start();
+}
+
 // ---------- live-preview Markdown editor (CodeMirror 6, bundled in vendor/editor.js) ----------
 let editorModule = null;
 const loadEditor = () => (editorModule ||= import("./vendor/editor.js").catch((e) => ((editorModule = null), Promise.reject(e))));
@@ -684,6 +779,12 @@ async function upgradeNotes(f, persist) {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: v } });
     },
     focus: () => view.focus(),
+    insert(phrase) {
+      const sel = view.state.selection.main;
+      const text = dictationText(view.state.sliceDoc(Math.max(0, sel.from - 200), sel.from), phrase);
+      if (!text) return;
+      view.dispatch({ changes: { from: sel.from, to: sel.to, insert: text }, selection: { anchor: sel.from + text.length }, scrollIntoView: true });
+    },
   };
   if (hadFocus) view.focus();
 
@@ -709,14 +810,15 @@ function loadNewDraft() {
   return { ...EMPTY_FIELDS, ...d, notes: d.notes ?? d.body ?? "", attachments: [] };
 }
 
-function viewNew() {
+function viewNew({ voice = false } = {}) {
   setHeader("new", { back: true, actions: `<button class="icon" id="paste" type="button">paste</button>` });
   const d = loadNewDraft();
   mountCaptureForm({
     key: "new",
     fields: d,
     submitLabel: "save",
-    autofocus: !d.title && !d.notes && !d.url,
+    autofocus: !voice && !d.title && !d.notes && !d.url,
+    startVoice: voice,
     saveDraft: (v) => {
       const { attachments, ...rest } = v;
       if (Object.values(rest).some(Boolean)) store.set("draft:new", rest);
@@ -888,12 +990,14 @@ window.addEventListener("appinstalled", () => {
 
 // ---------- router ----------
 function route() {
+  stopDictation();
   const [, view, arg] = (location.hash || "#/").match(/^#\/([^/]*)\/?(.*)$/) || [];
   window.scrollTo(0, 0);
   if (!configured() && view !== "settings") return go("#/settings");
   if (view === "note" && arg) return viewNote(decodeURIComponent(arg));
   if (view === "edit" && arg) return viewEdit(decodeURIComponent(arg));
   if (view === "new") return viewNew();
+  if (view === "voice") return viewNew({ voice: true });
   if (view === "settings") return viewSettings();
   return viewList();
 }
