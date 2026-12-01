@@ -25,7 +25,7 @@ import {
   splitFrontmatter,
 } from "./lib.js";
 
-export const VERSION = "0.9.0";
+export const VERSION = "0.9.1";
 
 const app = document.getElementById("app");
 document.getElementById("ver-footer").textContent = `Octopus Inbox v${VERSION}`;
@@ -765,7 +765,8 @@ function takeShare() {
 }
 
 function viewSettings() {
-  setHeader("cfg", { back: configured() });
+  setHeader("cfg", { back: configured(), actions: `<button class="icon" id="install" type="button" hidden>install</button>` });
+  syncInstallButton();
   const c = config();
   const field = (id, label, value, attrs = "") =>
     `<label class="field"><span>${label}</span><input id="${id}" value="${esc(value)}" autocapitalize="none" autocorrect="off" spellcheck="false" ${attrs}></label>`;
@@ -806,7 +807,7 @@ function viewSettings() {
 }
 
 // ---------- install to home screen ----------
-let installPrompt = null;
+let installPrompt = window.__installPrompt || null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
 function syncInstallButton() {
@@ -822,9 +823,8 @@ function syncInstallButton() {
   };
 }
 
-window.addEventListener("beforeinstallprompt", (ev) => {
-  ev.preventDefault(); // show our own [install] instead of Chrome's mini bar
-  installPrompt = ev;
+window.addEventListener("oi-installable", () => {
+  installPrompt = window.__installPrompt;
   syncInstallButton();
 });
 window.addEventListener("appinstalled", () => {

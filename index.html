@@ -17,6 +17,14 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
     <link rel="stylesheet" href="styles.css">
+    <script>
+      // Chrome can offer installation before app.js loads; keep the offer for the [install] button.
+      addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        window.__installPrompt = e;
+        dispatchEvent(new Event("oi-installable"));
+      });
+    </script>
   </head>
   <body>
     <header class="hdr">
