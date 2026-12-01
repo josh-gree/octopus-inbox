@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Octopus Inbox</title>
+    <meta name="description" content="Capture, view and edit Obsidian inbox notes from your phone.">
+    <meta name="theme-color" content="#0f766e">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Inbox">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <link rel="stylesheet" href="styles.css">
+    <script>window.OI_VERSION = "0.1.0";</script>
+  </head>
+  <body>
+    <header class="hdr">
+      <button id="hdr-back" class="icon" aria-label="Back" hidden>‹</button>
+      <h1 id="hdr-title">Inbox</h1>
+      <div id="hdr-actions" class="actions"></div>
+    </header>
+    <main id="app"></main>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <noscript>Octopus Inbox needs JavaScript.</noscript>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
